@@ -1,3 +1,5 @@
+import { safe } from './evidence.ts'
+export { safe }
 import {
   fs,
   path,
@@ -13,7 +15,6 @@ import {
   mapping,
   discover,
   registry,
-  restricted,
 } from './base.ts'
 import { allowed } from './memory.ts'
 const homes = () => [
@@ -28,13 +29,6 @@ const clean = (s: string) =>
     .replace(/^[-* ]+/, '')
     .replaceAll('`', '')
     .trim()
-export const safe = (s: string) =>
-  s.length >= 12 &&
-  s.length < 330 &&
-  !restricted(s) &&
-  !/(?:\b[0-9a-f]{7,}\b|\d{6}|\b[\w.-]+\.(com|cn|net|org|io)\b|工单|公司内部|内部地址|生产环境|localhost|域名|手机号|邮箱|签名|auth|credential|api[_-]?key|\b(?:ak|sk|ssh)\b|\.[a-z]{2,8}[:/]|账号|未验证|推测|疑似|暂时|可能|待确认|客户|个人信息|日志原文|会话|\.sqlite|接口地址|个人隐私|不同步|不要记录)/i.test(
-    s,
-  )
 function extract(s: string) {
   let enabled = false
   const lines = []

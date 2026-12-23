@@ -8,4 +8,6 @@ Use a separate GitHub private repository owned by the user for data. Confirm the
 
 Explain the CLI, user Skill, Codex hooks, local scheduling (default hourly sync) and local backups before obtaining installation approval. Leave native hook trust to the user. Do not approve a project, scan history, enable templates, enable remote configuration or grant MCP writes without explicit user intent. Report actual verification results and outstanding manual steps. Installing the public tool must never publish the source or the user's dotfiles.
 
+Keep distillation local by default. Ask before exposing candidate text to a model, queueing a specific note or broadening its visibility. Use extended audits only for the requested scope. Do not consolidate near matches automatically.
+
 For development keep tests offline with synthetic homes and fixtures. Do not run integration commands against a real vault. Update tests and documentation alongside behavior changes.

@@ -36,6 +36,9 @@ import { matches } from './templates.ts'
 import { hookStatus, config, install, uninstall } from './install.ts'
 import { policy, configure, due } from './policy.ts'
 import { vault } from './vault.ts'
+import { dedup } from './dedup.ts'
+import { distill } from './refine.ts'
+import { eligible } from './evidence.ts'
 import { overview, browse, history, health, batch } from './assistant.ts'
 process.umask(0o077)
 const [op, ...args] = process.argv.slice(2),
@@ -121,7 +124,7 @@ function hook() {
       )
     )
       console.log(
-        '使用 agent-memory-kit 技能处理共享记忆。管理请求先用 overview；批量操作先预览，用户确认后才能发布。',
+        '使用 agent-memory-kit 技能处理共享记忆。管理先用 overview。授权跨库时用 health --vault，提炼先用 distill 看数量，展示候选和发布前分别确认。',
       )
   }
 }
@@ -224,8 +227,28 @@ function main() {
     case 'history':
       print(history(here, a))
       return
-    case 'health':
-      print(health(here, a === undefined ? 90 : Number(a)))
+    case 'health': {
+      const range =
+        args.at(-1) === '--vault'
+          ? 'vault'
+          : args.at(-1) === '--business'
+            ? 'business'
+            : 'current'
+      const rest = range === 'current' ? args : args.slice(0, -1)
+      check(rest.length <= 1, 'health [DAYS] [--business|--vault]')
+      print(health(here, rest.length ? Number(rest[0]) : 90, range))
+      return
+    }
+    case 'distill':
+    case 'dedup':
+      check(
+        !state.blocked.includes(process.env.CODEX_THREAD_ID) &&
+          !fs.existsSync(
+            join('blocked', hash(process.env.CODEX_THREAD_ID || '')),
+          ),
+        '仅限本机',
+      )
+      print(op === 'dedup' ? dedup(here, args) : distill(here, args))
       return
     case 'batch':
       if (a === 'apply')
@@ -281,13 +304,7 @@ function main() {
       const ctx = mapping(here)
       check(ctx, '需在已登记的项目运行')
       const results = Object.values(state.jobs)
-        .filter(
-          (j: any) =>
-            j.ctx.key === ctx.key &&
-            j.ctx.project === ctx.project &&
-            j.ctx.epoch === ctx.epoch &&
-            !fs.existsSync(join('blocked', hash(j.sid))),
-        )
+        .filter((j: any) => eligible(j, ctx))
         .flatMap((j: any) => j.lines)
         .filter((s: string) => s.includes(args.join(' ')))
       print([...new Set(results)].slice(0, 20))
@@ -480,7 +497,7 @@ function main() {
 try {
   if (!op || ['help', '--help', '-h'].includes(op))
     console.log(
-      'agent-memory-kit 0.3.0\noverview | browse [all|global|business|repo] [active|disabled|all] [QUERY] | health [DAYS] | history ID | batch preview merge|forget|restore ID ID... [--text TEXT] | batch apply merge|forget|restore ID ID... [--text TEXT] --confirm HASH\nvault discover | vault connect OWNER/REPO [--read-only] | vault create NAME --confirm | vault mark --confirm | config list | config set KEY VALUE [--global] | config unset KEY [--global] | init OWNER/REPO | install --approve-local | status | pending | cancel ID | discover | approve GROUP [ALIAS] | deny | revoke | list [QUERY] | add global|business|repo TEXT | edit ID TEXT | move ID SCOPE | forget ID | restore ID | sync | pull | flush | review | scan | candidate TEXT | local [QUERY] | templates [REPO...|--off] | diff KEY | enable KEY | pause | resume | uninstall',
+      'agent-memory-kit 0.4.0\noverview | browse [all|global|business|repo] [active|disabled|all] [QUERY] | health [DAYS] [--business|--vault] | dedup preview|apply business|global ID ID... [--confirm HASH] | distill [show [OFFSET]] | distill preview|queue ID [--text TEXT] [--confirm HASH] | history ID | batch preview merge|forget|restore ID ID... [--text TEXT] | batch apply merge|forget|restore ID ID... [--text TEXT] --confirm HASH\nvault discover | vault connect OWNER/REPO [--read-only] | vault create NAME --confirm | vault mark --confirm | config list | config set KEY VALUE [--global] | config unset KEY [--global] | init OWNER/REPO | install --approve-local | status | pending | cancel ID | discover | approve GROUP [ALIAS] | deny | revoke | list [QUERY] | add global|business|repo TEXT | edit ID TEXT | move ID SCOPE | forget ID | restore ID | sync | pull | flush | review | scan | candidate TEXT | local [QUERY] | templates [REPO...|--off] | diff KEY | enable KEY | pause | resume | uninstall',
     )
   else if (op === 'hook') hook()
   // 未到期时不争用同步锁，也不重写整份本地队列。持锁后再确认一次。
@@ -500,7 +517,8 @@ try {
       'health',
       'history',
     ].includes(op) ||
-    (op === 'batch' && a !== 'apply')
+    ((op === 'batch' || op === 'dedup') && a !== 'apply') ||
+    (op === 'distill' && a !== 'queue')
   )
     main()
   else

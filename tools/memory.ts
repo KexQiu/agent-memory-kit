@@ -14,6 +14,34 @@ import {
   date,
   randomUUID,
 } from './base.ts'
+import { evidence } from './evidence.ts'
+// 上层已覆盖时不再给子层新建副本。其他业务和同级仓库没有继承关系，不能静默丢掉它们的经验。
+function inherited(m, rows, reg) {
+  if (m.scope === 'global') return false
+  const automatic = m.origin === 'template'
+  const globalSignature = automatic
+    ? signatureFor('global', { project: 'global' }, m.text)
+    : null
+  const businessSignature =
+    automatic && m.scope === 'repo' ? signatureFor('business', m, m.text) : null
+  return rows.some((x) => {
+    if (!allowed(x, reg)) return false
+    // 停用、移动、改写过的上层模板不能在下次采集时以子层副本复活。
+    if (
+      automatic &&
+      [globalSignature, businessSignature].some(
+        (s) => s && (x.signature === s || x.history?.includes(s)),
+      )
+    )
+      return true
+    return (
+      x.text === m.text &&
+      (x.scope === 'global' ||
+        (x.scope === 'business' && m.scope === 'repo')) &&
+      visible(x, m, reg)
+    )
+  })
+}
 export function register(rows: any[]) {
   const changes = new Map(),
     reg = registry()
@@ -119,6 +147,7 @@ export function enqueue(
   origin = 'manual',
   existing?: any,
   op = 'active',
+  proof?: string,
 ) {
   check(
     ['global', 'business', 'repo'].includes(scope),
@@ -139,6 +168,7 @@ export function enqueue(
     signature,
     source: existing?.source || hash(source),
     origin,
+    ...(proof ? { localProof: proof } : {}),
     revision: (existing?.revision || 0) + 1,
     status: op,
     updatedAt: date(),
@@ -152,9 +182,12 @@ export function enqueue(
     ],
   }
   check(allowed(m), '该项目已停用或映射已变更')
+  const current = index()
+  if (!existing && inherited(m, [...current, ...state.pending], registry()))
+    return '已有上层记忆'
   if (
     !existing &&
-    [...index(), ...state.pending].some(
+    [...current, ...state.pending].some(
       (x) =>
         x.signature === signature ||
         x.history?.includes(signature) ||
@@ -227,9 +260,27 @@ export function flush() {
       active = index(),
       changes = new Map(),
       held = []
-    for (const m of state.pending) {
+    // 先核验上层，只让确实会进入本次提交的新增项覆盖子层，避免上层冲突时静默丢掉有效草稿。
+    const rank = { global: 0, business: 1, repo: 2 }
+    const accepted = []
+    for (const m of [...state.pending].sort(
+      (a, b) => rank[a.scope] - rank[b.scope],
+    )) {
       if (!allowed(m, reg) || restricted(m.text)) {
         held.push({ ...m, reason: 'scope or content' })
+        continue
+      }
+      // 离线排队后，上层可能已由其他设备补齐。发送时重新核验，避免同批次重复或覆盖手工修订。
+      if (m.revision === 1 && inherited(m, [...active, ...accepted], reg))
+        continue
+      if (
+        m.origin === 'distilled' &&
+        !evidence(m).some(
+          (v) =>
+            v.proof === m.localProof && hash('distill:' + v.id) === m.source,
+        )
+      ) {
+        held.push({ ...m, reason: '提炼来源已改变或被排除，需重新审核' })
         continue
       }
       const old = active.find((x) => x.id === m.id)
@@ -256,6 +307,7 @@ export function flush() {
         held.push({ ...m, reason: 'conflict' })
         continue
       }
+      if (m.revision === 1) accepted.push(m)
       const d =
         m.scope === 'global'
           ? 'global'
@@ -264,7 +316,8 @@ export function flush() {
             '/' +
             (m.scope === 'business' ? 'shared' : 'repositories/' + m.repo)
       const f = 'memories/' + d + '/' + m.id + '.md'
-      const { text, base, previous, ...meta } = m
+      // 会话证据只留在本机，Git 记录沿用旧版格式。
+      const { text, base, previous, localProof, ...meta } = m
       if (previous && previous !== f) {
         // 移动后旧路径只留下停用标记，旧副本不能重新激活。
         changes.set(

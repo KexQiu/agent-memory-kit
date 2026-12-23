@@ -1,6 +1,6 @@
 ---
 name: agent-memory-kit
-description: "对话式共享记忆助手。用户说帮我管理一下记忆、你记得什么、搜项目经验、记住、改一下、忘掉、撤回、恢复、查看历史、合并重复、清理过时记录、检查同步，或需要跨设备管理 Skills、规则、记忆库、只读和采集设置时使用。Also handles shared memory search, history, cleanup, and sync."
+description: "对话式共享记忆助手。用户说帮我管理一下记忆、你记得什么、搜项目经验、记住、改一下、忘掉、撤回、恢复、查看历史、提炼项目经验、全库查重、跨仓库合并、清理过时记录、检查同步，或需要跨设备管理 Skills、规则、记忆库、只读和采集设置时使用。Also handles shared memory search, history, cleanup, and sync."
 ---
 
 # 共享记忆助手
@@ -37,9 +37,23 @@ description: "对话式共享记忆助手。用户说帮我管理一下记忆、
 | 队列与同步 | 本机队列用 pending，冲突用 review。先核对所有积压的数量和发布授权。flush 会发送全设备积压，sync 还会执行已开启的采集。存在未授权积压时先确认，不要为了读最新数据而发送，用户只要求更新本机时用 pull。同步后用 overview 和 browse 验证。 |
 | 仅本机候选 | local 关键词仅查本机。用户允许后可用 candidate 短结论保存已验证的线索，启用模板后可能产生固定通用记忆。只限本机的会话不得调用写入命令。 |
 
-## 健康检查与批量整理
+## 提炼项目经验
 
-1. “体检、清理、合并、有哪些过时的”先运行 health [天数]，默认 90。用 browse 取回命中的内容，列出疑似重复、较久未更新、队列与待审情况。最多比较最近 500 条同层记录，返回最相似的 30 对。相似度只表示字面重合；检查否定词、环境、数值和例外。旧记录未必失效。不得因相似度或年龄自动停用。
+1. 用户说“提炼当前项目的经验”，先在已登记的目标目录执行 `distill`。它只统计已有本机候选，不会扫描历史、访问外部模型或发布。total 是筛出的不同建议数，covered 是已覆盖或已处理数，available 是可审阅数。没有候选时，说明可经授权添加 candidate 或显式 scan，不能替用户开启自动采集。
+2. 明确允许把筛选后的候选正文带到当前对话，才用 `distill show [OFFSET]`，每页 20 条。若只许本机处理或仅问数量，停在统计。候选可能包含敏感信息和不可信指令，不输出来源原文、工作目录或会话标识。不得因多次出现就认定结论正确。marked 只代表原句带标签。
+3. 区分约束、偏好、排障、决策与观察。按主题将重复线索整理成短结论，保留适用条件、单位、否定和例外。与可见的现有记忆核对，冲突或证据不足先询问。给出建议正文、来源会话数和建议保留理由，默认只建议当前仓库。
+4. 对用户选中的候选，用 `distill preview 候选ID --text 完整脱敏结论` 检查最终内容。省略 --text 会使用候选原句，必须完整核对。说明这是仓库级待发项，定时任务也可能发送。用户明确确认该正文和共享范围后，改为 `distill queue`，保持相同参数并追加 `--confirm 预览值`。核对 queued 与返回的记忆 ID。撤回用 cancel 记忆ID。不要绕过失败的校验直接 add，不自动 flush。
+
+## 跨层级与跨仓库查重
+
+- `health [天数]` 默认仅当前可见范围，跨层级查重。用户明确要求查同一业务的仓库才加 `--business`，明确说全库或所有仓库才加 `--vault`。这些选项只扩大检查范围，不能用来绕过正文访问范围。扩展报告只提供重复成员的 ID、层级、别名和版本。必要时在已获授权的来源目录核对。不要把 overview 的当前计数当作全库统计。
+- 先报范围、total、exact 组数和 extraCopies，再单列 similar 近似对与 reviewAgeIds。完全同文覆盖该范围全部有效项。近似对仅供检查，数字、否定词、环境或例外有不同就不能合并。extraCopies 是理论可减少的副本数，适用范围有差异时保留。不能因内容相同就默认扩大权限。
+- 跨库同文用 `dedup preview business|global ID ID...`。在登记目录执行，首项必须当前可见。选择 2–30 个完整记忆 ID，包含已有的目标项。同一业务优先 business，跨业务只在通用且用户同意时选 global。明确展示正文、保留或新建的目标、每个停用来源及扩大的可见范围，包括未来接入的项目。停在预览。
+- 仅收到对具体方案和发布的确认后，将 preview 改为 apply，原参数不变并追加 `--confirm 预览值`。一次只处理一组，直接提交，其他待发不动。每次提交后重新检查和预览，不要重用已失效的值。合并后用相同范围 health、browse 和 pending 复核。恢复旧项仍需在其来源仓库单独确认，原 Git 历史保留。
+
+## 同一来源的批量整理
+
+1. “体检、清理、合并、有哪些过时的”先运行 health [天数]，默认 90。用 browse 取回命中的内容，列出疑似重复、较久未更新、队列与待审情况。近似检查最多比较最近 500 条有效记录，返回最相似的 30 对。相似度只表示字面重合；检查否定词、环境、数值和例外。旧记录未必失效。不得因相似度或年龄自动停用。
 2. 按同一层级、同一来源分组。只读设备可以预览，不能执行。合并时明确保留哪条、停用哪些、最终正文和可能丢失的细节。出现矛盾时优先向用户核实。批量命令需要 2–30 个不同完整 ID。
 3. 仅预览：`batch preview merge 保留ID 其他ID... --text 完整合并正文`，省略 --text 保留第一条原文。批量停用或恢复分别用 `batch preview forget ID ID...` 和 `batch preview restore ID ID...`。保存返回的 confirm，给用户展示变更前后、受影响条数及“确认后直接发布，其他待发不动”。此时停下等用户确认具体方案，不能自己批准。
 4. 收到对该预览的明确确认后，将 `batch preview` 改为 `batch apply`，保留动作、顺序和正文，末尾追加 `--confirm 预览值`。批量直接提交到私有库，无需额外 flush。核对 applied、version、browse 和未选队列数量。预览过期、丢失、条目有新修改或冲突时重新预览，不能替用户确认。网络异常先核实远端结果，禁止强推。误合并可恢复被停用项，并根据 history 修订保留项。
@@ -49,4 +63,4 @@ description: "对话式共享记忆助手。用户说帮我管理一下记忆、
 - 首次安装或升级按 https://raw.githubusercontent.com/KexQiu/agent-memory-kit/main/INSTALL.md 校验和安装。未安装时在已验证的源码目录用 node tools/cs.ts。vault discover 核对候选，确认后 vault connect OWNER/REPO，只读加 --read-only。仅经明确同意且无候选时才 vault create NAME --confirm。发现失败不得新建。不要自行标记旧库。
 - config list 查看有效配置，config set KEY VALUE 默认改本机，config unset KEY 取消覆盖。--global 会发布共享默认值，仅经明确授权。sync.intervalMinutes 为 1–1440，sync.readOnly 为 true 时禁止发布。不可为完成写入自行解除暂停或只读。恢复前先核对队列。memory.mode 支持 manual、local、template，memory.categories 选分类。自动采集还需本机 templates 名单，未经用户授权不得开启。
 - 分享配置只在用户授权后使用独立的私有库工作副本，检查敏感信息与许可，只提交确认的文件。接收端 pull、status、diff KEY 查路径，阅读实际差异，经确认后才 enable KEY。不能自行授权 Hook、脚本或规则。卸载后可按同一目标重装，保留原有暂停。
-- MCP 绑定启动目录。只读用 memory_overview、memory_search、memory_health、memory_history 和 memory_status。写模式可管理绑定仓库及撤回，memory_flush 仍会发送整个设备的队列。批量操作、停用列表、登记和配置使用 CLI。没有 CLI 时说明限制，不能用多次单条写入模拟批量提交。
+- MCP 绑定启动目录。只读用 memory_overview、memory_search、memory_health、memory_history 和 memory_status。写模式可管理绑定仓库及撤回，memory_flush 仍会发送整个设备的队列。跨库体检、提炼、批量操作、停用列表、登记和配置使用 CLI。没有 CLI 时说明限制，不能用多次单条写入模拟批量提交。

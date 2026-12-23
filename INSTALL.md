@@ -1,4 +1,4 @@
-# Agent Memory Kit 安装指南 · v0.3.0
+# Agent Memory Kit 安装指南 · v0.4.0
 
 **给用户**　把下方这句话发给能联网、能操作本机终端的 Agent 即可。可以从任意目录开始，无需手动下载源码。
 
@@ -29,14 +29,14 @@ gh api --hostname github.com user --jq .login
 set -eu
 umask 077
 stage="$(mktemp -d /private/tmp/amk-install.XXXXXXXX)"
-archive="$stage/agent-memory-kit-v0.3.0.zip"
-url='https://github.com/KexQiu/agent-memory-kit/releases/download/v0.3.0/agent-memory-kit-v0.3.0.zip'
-expected='e5fe415767c313ac72602842695b156ff84c4f2ffb80087d2d767f80d8ec1657'
+archive="$stage/agent-memory-kit-v0.4.0.zip"
+url='https://github.com/KexQiu/agent-memory-kit/releases/download/v0.4.0/agent-memory-kit-v0.4.0.zip'
+expected='1df63d65054a96594055fabe3c481bc68fe41d98d81b1124e86e621b581517a1'
 /usr/bin/curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 --output "$archive" "$url"
 printf '%s  %s\n' "$expected" "$archive" | /usr/bin/shasum -a 256 -c -
 /usr/bin/unzip -q "$archive" -d "$stage"
 cd "$stage/agent-memory-kit"
-node -e "if (require('./package.json').version !== '0.3.0') process.exit(1)"
+node -e "if (require('./package.json').version !== '0.4.0') process.exit(1)"
 pwd
 ~~~
 
@@ -96,7 +96,7 @@ amk="$HOME/.local/bin/agent-memory-kit"
 
 ## 5. 验收
 
-若暂停或有积压，先报告。仅经授权用 pending 在本机核对待发项，cancel ID 可撤回未发送的变更。确认恢复后才能执行 resume。只读状态下 sync 只拉取，保留队列。未获恢复许可时终止于实际状态，不能报告已完成同步。
+以下 sync 示例用于首次安装、无积压且获准同步的设备。只读验收或升级保留原状时用 pull 代替 sync，暂停时跳过两者。若暂停或有积压，先报告。仅经授权用 pending 在本机核对待发项，cancel ID 可撤回未发送的变更。确认恢复后才能执行 resume。只读状态下 sync 只拉取，保留队列。未获恢复许可时终止于实际状态，不能报告已完成同步。
 
 ~~~sh
 amk="$HOME/.local/bin/agent-memory-kit"
@@ -108,7 +108,7 @@ test -s "$HOME/.agents/skills/agent-memory-kit/SKILL.md"
 launchctl print "gui/$(id -u)/local.agent-memory-kit" | grep -E 'last exit|run interval|runs ='
 ~~~
 
-若启动任务正在同步，等它结束后重试。以 --help 首行核实工具版本 0.3.0，status.version 是数据仓库版本。检查目标与读写模式、Skill 文件、hooks.declared、lastSuccess、lastError、pending 和 review。默认空队列应为 0，有旧积压时报告数量。launchctl 的 60 秒表示本地检查间隔，实际同步分钟数以 status.intervalMinutes 为准。configReview 是本机待审项，不要自动启用。
+若启动任务正在同步，等它结束后重试。以 --help 首行核实工具版本 0.4.0，status.version 是数据仓库版本。检查目标与读写模式、Skill 文件、hooks.declared、lastSuccess、lastError、pending 和 review。默认空队列应为 0，有旧积压时报告数量。launchctl 的 60 秒表示本地检查间隔，实际同步分钟数以 status.intervalMinutes 为准。configReview 是本机待审项，不要自动启用。
 
 回到原工作目录。告诉用户在新 Codex 会话用 /hooks 审核，trust 为 unverified 不能报告已信任。接入项目先用 discover 核对 current.remote 和 match。第二台设备已有 match 时直接用 list 验证读取，不应重新 approve。未登记时经确认才可 approve GROUP。只读设备不登记、不写入。禁止自动生成验收记忆。
 
@@ -117,5 +117,9 @@ launchctl print "gui/$(id -u)/local.agent-memory-kit" | grep -E 'last exit|run i
 读取本次安装的 ~/.agents/skills/agent-memory-kit/SKILL.md。回到目标项目，用“帮我管理一下共享记忆”验证只读概览，区分三级有效记忆与本机待发数量。不要为验收触发写入。若当前会话未发现新 Skill，请在新会话明确指定 agent-memory-kit。
 
 向用户介绍“按层级列出库存相关的记忆”“看看第二条的历史”“检查重复，先给我合并方案”。批量操作须展示具体方案，用户确认后直接发布所选记录。普通写入会排队，定时同步可能发送。升级沿用原私有库、项目登记及本机设置，无须重新建库或导入历史。
+
+v0.4.0 沿用旧库、旧登记和候选。升级不自动提炼、提升层级或合并。不要为验收执行 scan、templates、distill show、dedup apply 或写测试数据。升级时若用户只要求验证读取，使用 pull 和 status，不额外执行会采集和发送的 sync。建议所有写入设备都升级后再整理。
+
+在已登记的目录，可用 health 只读检查当前范围。用户说“检查整个业务组”或“查整个记忆库”时，分别使用 health --business、health --vault。distill 默认只统计本机建议。候选正文进入对话、提炼入队和跨层级合并都需分别遵循 Skill 的确认流程。
 
 如需 MCP，使用已安装 CLI 脚本所指 runtime 版本目录下的 mcp.ts，见 README.md。临时目录不能作为长期路径。仅经要求才 uninstall，卸载保留本机备份和 Git 历史。

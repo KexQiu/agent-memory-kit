@@ -1,3 +1,4 @@
+import { auditRows, exactGroups, parseReview, reviewedCommit } from './dedup.ts'
 import {
   check,
   state,
@@ -6,7 +7,6 @@ import {
   index,
   git,
   hash,
-  commit,
   refresh,
   load,
   date,
@@ -137,13 +137,14 @@ function pairs(text) {
   )
   return new Set(s.slice(1).map((c, i) => s[i] + c))
 }
-export function health(info, days = 90) {
+export function health(info, days = 90, range = 'current') {
   check(
     Number.isInteger(days) && days >= 1 && days <= 3650,
     '复核天数应为 1–3650',
   )
   const status = overview(info),
-    active = browse(info)
+    active = auditRows(info, range),
+    exact = exactGroups(active)
   const reviewAgeIds = active
     .filter((m) => Date.parse(m.updatedAt) < Date.now() - days * 86400000)
     .map((m) => m.id)
@@ -158,17 +159,31 @@ export function health(info, days = 90) {
     for (let j = i + 1; j < sample.length; j++) {
       const a = sample[i],
         b = sample[j]
-      if (a.scope !== b.scope) continue
+      if (a.text === b.text) continue
       let x = sets[i],
         y = sets[j]
       if (x.size > y.size) [x, y] = [y, x]
-      if ((x.size < 4 || x.size < y.size * 0.65) && a.text !== b.text) continue
+      if (x.size < 4 || x.size < y.size * 0.65) continue
       let n = 0
       for (const pair of x) if (y.has(pair)) n++
-      const score = a.text === b.text ? 1 : (2 * n) / (x.size + y.size)
+      const score = (2 * n) / (x.size + y.size)
       if (score >= 0.8)
         similar.push({
-          scope: a.scope,
+          scope: a.scope === b.scope ? a.scope : 'mixed',
+          members: [
+            {
+              id: a.id,
+              scope: a.scope,
+              project: a.project,
+              repository: a.repo,
+            },
+            {
+              id: b.id,
+              scope: b.scope,
+              project: b.project,
+              repository: b.repo,
+            },
+          ],
           ids: [a.id, b.id],
           score: Number(score.toFixed(3)),
         })
@@ -176,6 +191,10 @@ export function health(info, days = 90) {
   return {
     overview: status,
     days,
+    range,
+    total: active.length,
+    exact,
+    extraCopies: exact.reduce((n, g) => n + g.members.length - 1, 0),
     reviewAgeIds,
     compared: sample.length,
     similarCount: similar.length,
@@ -184,20 +203,7 @@ export function health(info, days = 90) {
 }
 export function batch(info, args: string[]) {
   // 对话里的“先给方案”必须走独立只读入口。即使误附了有效确认值也不能升级为发布。
-  const [mode, ...paramsWithFlags] = args
-  const apply = mode === 'apply'
-  check(
-    apply
-      ? paramsWithFlags.at(-2) === '--confirm' &&
-          /^[a-f0-9]{64}$/.test(paramsWithFlags.at(-1) ?? '')
-      : mode === 'preview' && !paramsWithFlags.includes('--confirm'),
-    '请先用 batch preview 查看方案，明确确认后再用 batch apply 并附 --confirm 校验值',
-  )
-  if (apply) {
-    check(!load('settings.json').device?.['sync.readOnly'], '设备为只读')
-    check(!state.pause, '共享已暂停')
-  }
-  const input = apply ? paramsWithFlags.slice(0, -2) : paramsWithFlags
+  const { apply, input } = parseReview(args)
   const [action, ...params] = input
   const replace = params.at(-2) === '--text'
   const ids = replace ? params.slice(0, -2) : params
@@ -279,14 +285,7 @@ export function batch(info, args: string[]) {
     files.set(file, JSON.stringify(updated) + '\n' + next.text + '\n')
   }
   // 单独一次提交，绝不 flush 其他排队项。失败还原专用缓存，避免把本机提交误报为已发布。
-  const base = state.version
-  try {
-    commit(files, 'chore(memory): ' + action + ' reviewed entries')
-  } catch (e) {
-    git('read-tree', '--reset', '-u', base)
-    git('update-ref', 'HEAD', base)
-    throw e
-  }
+  reviewedCommit(files, 'chore(memory): ' + action + ' reviewed entries')
   return {
     action,
     applied: true,

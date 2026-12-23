@@ -19,6 +19,9 @@ const files = [
   'tools/package.json',
   'tools/base.ts',
   'tools/assistant.ts',
+  'tools/dedup.ts',
+  'tools/evidence.ts',
+  'tools/refine.ts',
   'test/assistant.test.ts',
   'tools/vault.ts',
   'tools/policy.ts',
@@ -33,7 +36,7 @@ const files = [
 ]
 const temp = fs.mkdtempSync('/private/tmp/amk-release-')
 const name = 'agent-memory-kit'
-const filename = name + '-v0.3.0.zip'
+const filename = name + '-v0.4.0.zip'
 const target = path.resolve(root, '..', filename)
 try {
   for (const f of files) {

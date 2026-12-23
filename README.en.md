@@ -36,9 +36,17 @@ Skip creation on subsequent Macs. Installation adds a CLI, a user Skill, hooks i
 
 From a project, ask the installed agent-memory-kit Skill “What do you remember about this project?” or “List checkout rules by scope.” Refer to the displayed numbers, e.g. “Show the history of the second note” or “Undo my unsent edit.” Queued changes may be sent by the scheduler. Disabled notes can be restored. Git history persists.
 
-Ask “Check for duplicates and notes older than 90 days. Show me a merge proposal first.” The Skill compares text within each scope among the latest 500 active notes, reports up to 30 pairs and checks up to 50 related commits per history query. Review the exact text and affected notes before confirming. A batch merges, disables or restores 2–30 notes of one scope and origin in a single publication, leaving unrelated drafts queued. Preview again if the base changes.
+Ask “Check for duplicates and notes older than 90 days. Show me a merge proposal first.” The Skill groups exact text across all visible scopes and checks the latest 500 active notes for near matches, reports up to 30 pairs and checks up to 50 related commits per history query. Review the exact text and affected notes before confirming. A batch merges, disables or restores 2–30 notes of one scope and origin in a single publication, leaving unrelated drafts queued. Preview again if the base changes.
 
 Use overview, browse [scope] [status] [query], history ID, health [days] or batch preview merge|forget|restore via the CLI. Only after confirmation, switch preview to apply and append --confirm with the returned checksum. See --help for syntax and the [Skill](skills/agent-memory-kit/SKILL.md) for the confirmation flow.
+
+### Project insights and duplicate review (v0.4.0)
+
+Run `distill` in a registered project to count local suggestions. This does not scan history or call a model. Only after consent to show local text, use `distill show [OFFSET]` (20 per page). Suggestions are grouped by project, subdirectory, text and distinct sessions. Labels and frequency are hints. Verify conditions and exceptions. Preview a sanitized repository note using `distill preview ID --text TEXT`. After approval, switch preview to queue and append `--confirm HASH`. Scheduled sync may send queued notes. Cancel using the returned note ID. A change in evidence can require review.
+
+Use `health --business` or `health --vault` only when asked to compare those repositories. Extended reports return metadata without note bodies. For identical text, run `dedup preview business|global ID ID...` with 2–30 IDs, starting with a visible note and including the existing target. Check who gains access, including future projects. Only after explicit confirmation switch preview to apply and append `--confirm HASH`. The tool writes one commit, disables copies and preserves unrelated drafts. Preview the next group again. Read-only devices may preview. Near matches require human judgment.
+
+Existing vaults need no migration. Upgrade all writers to prevent inherited templates from being added again. Neither installation nor inspection changes existing scopes. These extended commands are CLI-only.
 
 For MCP stdio launch node with absolute arguments for tools/mcp.ts and your project directory. The server exposes memory_overview, memory_search, memory_history, memory_health and memory_status by default. Append --write only if the client may queue repository changes and flush all pending notes. See the [configuration example](README.md#mcp-接入).
 
