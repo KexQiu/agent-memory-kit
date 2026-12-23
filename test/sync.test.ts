@@ -60,11 +60,38 @@ test('双副本接入、范围检索、迁移、撤销、分级安装与恢复',
   git('-C', 'src', 'push', '-q', remote, 'main')
   const A = device('A'),
     B = device('B')
+  const before = JSON.parse(A.cmd('discover')).current
+  git(
+    '-C',
+    A.h + '/app',
+    'remote',
+    'set-url',
+    'origin',
+    'https://demo:fixture@example.com/team/app.git?access=fixture#private',
+  )
+  const sanitized = A.cmd('discover')
+  assert(!/fixture|demo:|#private/.test(sanitized))
+  assert.equal(JSON.parse(sanitized).current.remote, 'example.com/team/app')
+  assert.equal(JSON.parse(sanitized).current.key, before.key)
   A.cmd('approve', 'team')
   A.call('server', 'approve', 'team')
   B.cmd('pull')
   assert.throws(() => A.call('other', 'add', 'repo', 'unrecognized'))
   assert.throws(() => A.cmd('add', 'repo', 'password=hello'))
+  const drop = JSON.parse(A.cmd('add', 'repo', 'Discard this local draft'))
+  assert.equal(JSON.parse(A.cmd('pending'))[0].id, drop)
+  const lock = A.h + '/Library/Application Support/AgentMemoryKit/lock'
+  fs.mkdirSync(lock)
+  fs.writeFileSync(lock + '/pid', String(process.pid))
+  assert.throws(() => A.cmd('cancel', drop), /同步正在运行/)
+  fs.rmSync(lock, { recursive: true })
+  assert.equal(JSON.parse(A.cmd('forget', drop)).cancelled, true)
+  A.cmd('sync')
+  assert(
+    !git('--git-dir', remote, 'log', '-p', '--all').includes(
+      'Discard this local draft',
+    ),
+  )
   A.cmd('add', 'repo', 'UI specific')
   A.cmd('add', 'business', 'common rule')
   B.cmd('add', 'global', '中文')
@@ -75,6 +102,12 @@ test('双副本接入、范围检索、迁移、撤销、分级安装与恢复',
   assert.equal(B.list('server').length, 2)
   assert.equal(B.list('other').length, 1)
   const id = B.list().find((m) => m.text === 'UI specific').id
+  B.cmd('edit', id, 'Withdraw update')
+  B.cmd('pause')
+  B.cmd('cancel', id)
+  B.cmd('resume')
+  B.cmd('flush')
+  assert.equal(B.list().find((x) => x.id === id).text, 'UI specific')
   B.cmd('edit', id, 'outdated')
   A.cmd('edit', id, 'manual')
   A.cmd('flush')
@@ -124,6 +157,25 @@ test('双副本接入、范围检索、迁移、撤销、分级安装与恢复',
   )
   A.cmd('uninstall')
   assert(!fs.existsSync(A.h + '/.codex/AGENTS.md'))
+  A.cmd('init', remote)
+  A.cmd('install', '--approve-local')
+  A.cmd('sync')
+  assert.equal(JSON.parse(A.cmd('status')).paused, false)
+  const pending = JSON.parse(A.cmd('add', 'global', 'Old pending note'))
+  A.cmd('uninstall')
+  A.cmd('init', remote)
+  A.cmd('install', '--approve-local')
+  A.cmd('tick')
+  assert.equal(JSON.parse(A.cmd('status')).paused, true)
+  assert.equal(JSON.parse(A.cmd('pending'))[0].id, pending)
+  A.cmd('cancel', pending)
+  A.cmd('resume')
+  A.cmd('sync')
+  assert(
+    !git('--git-dir', remote, 'log', '-p', '--all').includes(
+      'Old pending note',
+    ),
+  )
   fs.rmSync(root, { recursive: true })
 })
 test('限制类记忆只处理固定模板，Hook 的禁用信号阻止补传，离线纠正优先', () => {
@@ -171,6 +223,18 @@ test('限制类记忆只处理固定模板，Hook 的禁用信号阻止补传，
   g('commit', '-m', 'test(config): initialize')
   g('clone', '--bare', cwd, rt + '/bare')
   cmd('init', rt + '/bare')
+  assert(!fs.existsSync(h + '/.codex'))
+  cmd('install', '--approve-local')
+  cmd('install', '--approve-local')
+  assert.deepEqual(JSON.parse(cmd('status')).hooks, {
+    declared: true,
+    trust: 'unverified',
+  })
+  const hooks = JSON.parse(
+    fs.readFileSync(h + '/.codex/hooks.json', 'utf8'),
+  ).hooks
+  for (const ev of ['SessionStart', 'UserPromptSubmit', 'Stop'])
+    assert.equal(hooks[ev].length, 1)
   cmd('approve', 'demo')
   cmd('templates', 'demo')
   const dir = h + '/.codex/memories/rollout_summaries'

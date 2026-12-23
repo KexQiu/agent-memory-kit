@@ -22,10 +22,18 @@ import {
   files,
   slug,
 } from './base.ts'
-import { register, list, change, enqueue, flush } from './memory.ts'
+import {
+  pending,
+  cancel,
+  register,
+  list,
+  change,
+  enqueue,
+  flush,
+} from './memory.ts'
 import { scan, processJobs, safe } from './history.ts'
 import { matches } from './templates.ts'
-import { config, install, uninstall } from './install.ts'
+import { hookStatus, config, install, uninstall } from './install.ts'
 process.umask(0o077)
 const [op, ...args] = process.argv.slice(2),
   [a, b] = args
@@ -33,6 +41,7 @@ const print = (x) => console.log(JSON.stringify(x, null, 2))
 function status() {
   const reg = registry()
   return {
+    hooks: hookStatus(),
     historyEnabled: !!load('settings.json').templates?.length,
     repo,
     version: state.version,
@@ -127,10 +136,26 @@ function testTarget(a: string) {
 }
 function main() {
   const here = identity(process.cwd())
+  // 首次待发使用 forget 时直接撤回，禁止误生成一条会上传正文的停用记录。
+  if (
+    (op === 'forget' || op === 'forget-repo') &&
+    pending(here, op === 'forget-repo').some(
+      (m) => m.id === a && m.revision === 1,
+    )
+  ) {
+    print(cancel(here, a, op === 'forget-repo', true))
+    return
+  }
   if (
     state.pause &&
     ![
       'status',
+      'init',
+      'install',
+      'pending',
+      'pending-repo',
+      'cancel',
+      'cancel-repo',
       'list',
       'resume',
       'pause',
@@ -283,6 +308,26 @@ function main() {
         enqueue(mapping(here), a, args.slice(1).join(' '), 'manual-' + date()),
       )
       return
+    case 'pending':
+    case 'pending-repo':
+      print(
+        pending(here, op === 'pending-repo').map(
+          ({ id, scope, project, repo, status, revision, text }) => ({
+            id,
+            scope,
+            project,
+            repo,
+            status,
+            revision,
+            text,
+          }),
+        ),
+      )
+      return
+    case 'cancel':
+    case 'cancel-repo':
+      print(cancel(here, a, op === 'cancel-repo'))
+      return
     case 'edit-repo':
     case 'forget-repo': {
       // MCP 写权限仅适用于当前仓库。检查与入队共用进程锁，不能借 ID 修改全局内容。
@@ -307,7 +352,25 @@ function main() {
       check(a === '--approve-local', '需要本机确认该版本')
       refresh()
       install()
-      print(config())
+      // 重装只恢复入口，旧队列、用户手动暂停和历史扫描都不能因安装授权而自动恢复。
+      const review = config()
+      if (
+        state.uninstalled &&
+        !state.wasPaused &&
+        !state.pending.length &&
+        !state.review.length &&
+        !load('settings.json').templates?.length
+      )
+        state.pause = false
+      delete state.uninstalled
+      delete state.wasPaused
+      print({
+        paused: !!state.pause,
+        pending: state.pending.length,
+        hooks: hookStatus(),
+        configReview: review,
+      })
+
       return
     case 'enable':
       check(
@@ -317,6 +380,8 @@ function main() {
       print(config(a))
       return
     case 'uninstall':
+      if (!state.uninstalled) state.wasPaused = !!state.pause
+      state.uninstalled = true
       state.pause = true
       persist()
       uninstall()
@@ -350,7 +415,7 @@ function main() {
 try {
   if (!op || ['help', '--help', '-h'].includes(op))
     console.log(
-      'agent-memory-kit 0.1.0\ninit OWNER/REPO | install --approve-local | status | discover | approve GROUP [ALIAS] | deny | revoke | list [QUERY] | add global|business|repo TEXT | edit ID TEXT | move ID SCOPE | forget ID | restore ID | sync | pull | flush | review | scan | candidate TEXT | local [QUERY] | templates [REPO...|--off] | diff KEY | enable KEY | pause | resume | uninstall',
+      'agent-memory-kit 0.1.1\ninit OWNER/REPO | install --approve-local | status | pending | cancel ID | discover | approve GROUP [ALIAS] | deny | revoke | list [QUERY] | add global|business|repo TEXT | edit ID TEXT | move ID SCOPE | forget ID | restore ID | sync | pull | flush | review | scan | candidate TEXT | local [QUERY] | templates [REPO...|--off] | diff KEY | enable KEY | pause | resume | uninstall',
     )
   else if (op === 'hook') hook()
   else if (

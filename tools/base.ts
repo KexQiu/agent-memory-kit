@@ -80,6 +80,7 @@ export function guard(fn: Function) {
   try {
     write(path.join(l, 'pid'), String(process.pid))
     // 另一个进程可能在本进程启动之后释放锁，必须以持锁后的队列为准。
+    for (const key of Object.keys(state)) delete state[key]
     Object.assign(state, load('state.json', initialState))
     return fn()
   } finally {
@@ -104,6 +105,8 @@ export function identity(dir: string) {
     const repo = u.pathname.replace(/\/+$/, '').replace(/\.git$/, '')
     check(repo.split('/').length >= 3, 'repo')
     return {
+      // 登记前仅展示归一化主机和项目路径，不能回显 URL 中的账号、口令或查询参数。
+      remote: u.host.toLowerCase() + repo,
       key: hash(u.host.toLowerCase() + repo),
       name: path.basename(repo),
       base,

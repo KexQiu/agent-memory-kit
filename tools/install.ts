@@ -157,6 +157,31 @@ function xml(s: string) {
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
 }
+const commandForHook = () => "'" + bin.replaceAll("'", "'\\''") + "' hook"
+const events = ['SessionStart', 'UserPromptSubmit', 'Stop']
+// 只能检查本机声明，不推断 Codex 已信任或运行 Hook。
+export function hookStatus() {
+  const dirs = homes()
+  return {
+    declared:
+      dirs.includes(path.join(home, '.codex')) &&
+      dirs.every((dir) => {
+        try {
+          const hook = JSON.parse(read(path.join(dir, 'hooks.json'))).hooks
+          return events.every((ev) =>
+            hook[ev]?.some((x) =>
+              x.hooks?.some(
+                (y) => y.type === 'command' && y.command === commandForHook(),
+              ),
+            ),
+          )
+        } catch {
+          return false
+        }
+      }),
+    trust: 'unverified',
+  }
+}
 export function install() {
   check(test || process.platform === 'darwin', '自动安装仅支持 macOS')
   const skill = path.join(runtime, 'skills/agent-memory-kit/SKILL.md')
@@ -191,12 +216,14 @@ export function install() {
   fs.chmodSync(script, 0o700)
   activate(bin, script, 'cli', false, false)
   check(read(bin) === text, '命令入口冲突')
-  const command = quote(bin) + ' hook'
+  // 还未启动过 Codex 的新用户也要有默认入口。可选的第二主目录只在已存在时合并。
+  fs.mkdirSync(path.join(home, '.codex'), { recursive: true, mode: 0o700 })
+  const command = commandForHook()
   for (const h of homes()) {
     const file = path.join(h, 'hooks.json')
     const raw = JSON.parse(read(file) || '{}')
     raw.hooks ??= {}
-    for (const ev of ['SessionStart', 'UserPromptSubmit', 'Stop']) {
+    for (const ev of events) {
       const rules = (raw.hooks[ev] ??= [])
       if (!rules.some((x) => x.hooks?.some((y) => y.command === command)))
         rules.push({ hooks: [{ type: 'command', command, timeout: 6 }] })
@@ -205,6 +232,10 @@ export function install() {
     write(out, JSON.stringify(raw, null, 2) + '\n')
     activate(file, out, 'hooks', true, false)
   }
+  check(
+    hookStatus().declared,
+    'Hook 声明不完整，已保留本机修改，请检查 hooks.json',
+  )
   const plist = join('entry', label + '.plist')
   write(
     plist,

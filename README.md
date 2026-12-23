@@ -46,11 +46,13 @@ node --test test/*.test.ts
 node tools/cs.ts init "$vault"
 node tools/cs.ts install --approve-local
 amk="$HOME/.local/bin/agent-memory-kit"
-"$amk" sync
 "$amk" status
+# 先检查 paused 和 pending，再决定是否同步
 ~~~
 
-安装会写入用户 CLI、~/.agents/skills/agent-memory-kit、已存在的 ~/.codex 与 ~/.codex-api 下的 hooks.json，以及登录和每小时运行的用户 LaunchAgent。备份及缓存位于 ~/Library/Application Support/AgentMemoryKit。首次安装前请先启动一次 Codex。新会话中用 /hooks 审查本机声明。未启用 Hook 时仍可直接调用 CLI 或 MCP。若提示正在同步，等登录任务结束后重试。后台任务需要独立访问 GitHub，终端代理变量未必被继承。
+首次安装且队列为空时运行 ~/.local/bin/agent-memory-kit sync。重装或升级仍用上述命令。若 paused 为 true，先检查待发队列并撤回误录项，确认后用 resume 恢复再 sync。正常卸载且没有积压、手动暂停和历史扫描时，当前版本重装会恢复运行。
+
+安装会写入用户 CLI、~/.agents/skills/agent-memory-kit、默认 ~/.codex 与已存在的 ~/.codex-api 下的 hooks.json，以及登录和每小时运行的用户 LaunchAgent。备份及缓存位于 ~/Library/Application Support/AgentMemoryKit。无需提前启动 Codex。status 的 hooks.declared 表示三个事件已声明。trust 为 unverified 表示工具无法判断客户端授权。新会话中用 /hooks 审查本机声明。未启用 Hook 时仍可直接调用 CLI 或 MCP。若提示正在同步，等登录任务结束后重试。后台任务需要独立访问 GitHub，终端代理变量未必被继承。
 
 3. 进入目标 Git 仓库根目录。下面是演示数据，执行 approve 会提交登记，flush 会发布本机全部待发记忆。使用者可以替换业务标识和正文。
 
@@ -81,7 +83,7 @@ amk="$HOME/.local/bin/agent-memory-kit"
 }
 ~~~
 
-默认只有 memory_search 和 memory_status。搜索返回最多 50 条已同步记录。明确需要写权限时在 args 最后追加 "--write"，重启客户端后增加 memory_add、memory_edit、memory_forget、memory_flush。前三项仅能处理绑定仓库的记录。flush 会发送本机所有范围的待发队列。只读实例不自动拉取，需另行 pull 或安装定时任务。客户端能够读取调用结果，使用远程模型前请核对数据授权。
+默认只有 memory_search 和 memory_status。搜索返回最多 50 条已同步记录。明确需要写权限时在 args 最后追加 "--write"，重启客户端后增加 memory_add、memory_edit、memory_forget、memory_flush。前三项仅能处理绑定仓库的记录。写模式还提供 memory_pending 和 memory_cancel，仅限当前仓库，跨范围移动请用本机 CLI。flush 会发送本机所有范围的待发队列。只读实例不自动拉取，需另行 pull 或安装定时任务。客户端能够读取调用结果，使用远程模型前请核对数据授权。
 
 ## 日常维护
 
@@ -91,10 +93,13 @@ amk="$HOME/.local/bin/agent-memory-kit"
 | --- | --- |
 | 查看与登记 | discover、approve GROUP [ALIAS]、deny 本机忽略、revoke 远端撤销整仓 |
 | 查找与新增 | list [关键词]、add global / business / repo 加一条正文 |
+| 待发撤回 | pending 在本机查看全部待发正文，cancel ID 撤回指定待发变更。暂停时也可操作。首次待发的新增记录也可用 forget ID 撤回 |
 | 修订 | edit ID 正文、move ID business、forget ID、restore ID。在来源目录修改 |
 | 检查与同步 | status、review、pull、flush、sync。离线时可先入队，联网后重试 |
 | 历史整理 | scan 只在本机筛选，local 查询本地候选。默认无历史扫描和后台模型调用 |
 | 控制 | pause、resume、uninstall。卸载会恢复未被后来改动的托管入口，保留本地备份和远端历史 |
+
+撤回只影响仍在本机队列的变更。若同步持锁，请等它结束，再查 pending 和 list。已推送的记录只能停用，Git 历史仍会保留。discover 的 current.remote 显示主机和仓库路径，登记前请核对组织与仓库。
 
 显式运行 templates repo-a repo-b 可开启自动扫描。参数是已登记仓库的完整别名清单，会替换旧清单。下一次 sync 起仅将命中的[固定通用句子](tools/templates.ts)写入私有库。templates --off 停止之后的自动扫描。手动 add 和 edit 的文本会按原文共享。只想留在本地时先 pause。不要依赖自然语言或敏感词过滤来保护机密。
 

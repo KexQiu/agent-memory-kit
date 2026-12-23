@@ -127,6 +127,8 @@ export function enqueue(
     ].join('|'),
   )
   const id = existing?.id || signature.slice(0, 24)
+  if (origin === 'template' && state.cancelledTemplates?.includes(signature))
+    return '已撤回'
   const m = {
     ...target,
     scope,
@@ -162,6 +164,38 @@ export function enqueue(
   state.pending.push(m)
   persist()
   return id
+}
+// 用户要求首次同步之前可撤回。仅修改本机队列，与 flush 共用 guard；不触碰已发布版本。
+// MCP 限于绑定目录。跨范围移动可能包含原范围信息，只允许从本机 CLI 撤回。
+export function pending(info: any, repoOnly = false) {
+  const ctx = mapping(info)
+  return state.pending.filter(
+    (m) =>
+      !repoOnly ||
+      (ctx &&
+        m.scope === 'repo' &&
+        m.key === ctx.key &&
+        m.prefix === ctx.prefix &&
+        m.epoch === ctx.epoch &&
+        (!m.previous || m.previous.includes('/repositories/'))),
+  )
+}
+export function cancel(
+  info: any,
+  id: string,
+  repoOnly = false,
+  newOnly = false,
+) {
+  const m = pending(info, repoOnly).find((x) => x.id === id)
+  check(
+    m && (!newOnly || m.revision === 1),
+    '未找到可撤回的待发记录，请确认是否已同步',
+  )
+  state.pending = state.pending.filter((x) => x !== m)
+  if (m.origin === 'template')
+    (state.cancelledTemplates ??= []).push(m.signature)
+  persist()
+  return { cancelled: true, id, queued: false }
 }
 export function change(info: any, action: string, id: string, value: string) {
   const m = index().find((m) => m.id === id)

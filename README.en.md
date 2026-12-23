@@ -15,10 +15,11 @@ gh repo view OWNER/agent-memory-data --json visibility,defaultBranchRef
 node tools/cs.ts init OWNER/agent-memory-data
 node tools/cs.ts install --approve-local
 amk="$HOME/.local/bin/agent-memory-kit"
-"$amk" sync
+"$amk" status
+# For a fresh installation with no queued notes and paused=false, run "$amk" sync.
 ~~~
 
-Skip creation on subsequent Macs. Installation adds a CLI, a user Skill, hooks in existing Codex homes and an hourly user LaunchAgent. Review hook trust in each Codex client. Run these commands from the intended project root with a Git origin. Approval publishes the project alias and mapping. Flush publishes all pending notes.
+Skip creation on subsequent Macs. Installation adds a CLI, a user Skill, hooks in the default Codex home (created if missing) and any existing ~/.codex-api and an hourly user LaunchAgent. Review hook trust in each Codex client. Run these commands from the intended project root with a Git origin. Approval publishes the project alias and mapping. Flush publishes all pending notes.
 
 ~~~sh
 "$amk" discover
@@ -31,3 +32,5 @@ Skip creation on subsequent Macs. Installation adds a CLI, a user Skill, hooks i
 For MCP stdio launch node with absolute arguments for tools/mcp.ts and your project directory. The server exposes memory_search and memory_status by default. Append --write only if the client may queue repository changes and flush all pending notes. See the [configuration example](README.md#mcp-接入).
 
 All vault readers can access all history. Scopes filter retrieval only. Never store secrets. Remote skills, AGENTS.md and rules require version-specific approval. Automatic history scanning is opt-in. Use pause, resume and uninstall for local control. Backups and Git history persist. [MIT](LICENSE).
+
+Reinstall using the same vault. Check hooks.declared and review trust in Codex. Review pending changes locally with pending and withdraw an unsent change with cancel ID before resuming. Git history persists after publication. Check current.remote in discover before approving a project. Writable MCP clients can use memory_pending and memory_cancel within the bound repository.

@@ -71,7 +71,7 @@ test('MCP 初始化、只读、越权拒绝、入队、同步、修改和停用'
       .split('\n')
       .map((l) => JSON.parse(l).result)
     assert.equal(out[0].protocolVersion, '2025-06-18')
-    assert.equal(out[1].tools.length, write ? 6 : 2)
+    assert.equal(out[1].tools.length, write ? 8 : 2)
     return out
       .slice(2)
       .map((x) => (x.isError ? 'error' : JSON.parse(x.content[0].text)))
@@ -81,6 +81,23 @@ test('MCP 初始化、只读、越权拒绝、入队、同步、修改和停用'
     'error',
     'error',
   ])
+  const unsent = session(true, add)[0].id
+  const pub = JSON.parse(cli('add', 'global', 'Unsent global'))
+  assert.equal(session(true, ['memory_cancel', { id: pub }])[0], 'error')
+  assert.deepEqual(
+    session(true, ['memory_pending'])[0].map((v) => v.id),
+    [unsent],
+  )
+  assert.equal(
+    session(true, ['memory_cancel', { id: unsent }])[0].cancelled,
+    true,
+  )
+  cli('cancel', pub)
+  const again = session(true, add)[0]
+  assert.equal(
+    session(true, ['memory_forget', { id: again.id }])[0].cancelled,
+    true,
+  )
   const [bad, denied, added, st, done, hits] = session(
     true,
     ['memory_edit', { id: globalId, text: 'no' }],
