@@ -1,0 +1,15 @@
+.env*
+*.sqlite*
+*.log
+.DS_Store
+node_modules/
+auth.json
+default.rules
+__pycache__/
+memories/
+registry/
+state.json
+settings.json
+*.pem
+*.key
+*.zip

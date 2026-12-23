@@ -1,0 +1,9 @@
+# Agent Memory Kit
+
+When asked to set up this checkout, read README.md and skills/agent-memory-kit/SKILL.md. Respond in the user's language. Inspect the source and run node --test test/*.test.ts first. Never install during a read-only review.
+
+Use a separate GitHub private repository owned by the user for data. Confirm the exact target before creating a repository. Verify owner, visibility and main before connecting. Never change the visibility of an existing repository. Do not initialize the source checkout as a vault. Do not display authentication tokens or import local settings, logs or histories.
+
+Explain the CLI, user Skill, Codex hooks, hourly LaunchAgent and local backups before obtaining installation approval. Leave native hook trust to the user. Do not approve a project, scan history, enable templates, enable remote configuration or grant MCP writes without explicit user intent. Report actual verification results and outstanding manual steps. Installing the public tool must never publish the source or the user's dotfiles.
+
+For development keep tests offline with synthetic homes and fixtures. Do not run integration commands against a real vault. Update tests and documentation alongside behavior changes.
