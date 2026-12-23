@@ -14,6 +14,7 @@ import {
   commit,
   git,
 } from './base.ts'
+import { compatibleTime, timing } from './freshness.ts'
 import { allowed, visible, signatureFor } from './memory.ts'
 
 export function auditRows(info, range) {
@@ -114,6 +115,7 @@ export function dedup(info, args: string[]) {
   })
   // 必须从当前可见的原文出发，不允许借预览读取其他项目独有的正文。
   const first = selected[0]
+  compatibleTime(selected)
   check(visible(first, ctx, reg), '首条必须在当前项目可见')
   check(
     !restricted(first.text) && selected.every((m) => m.text === first.text),
@@ -161,6 +163,7 @@ export function dedup(info, args: string[]) {
     )
   const plan = {
     scope,
+    timing: timing(first),
     project: target.project,
     text: first.text,
     keep: targetId,
@@ -179,6 +182,7 @@ export function dedup(info, args: string[]) {
       scope === 'global' ? 'global' : 'projects/' + ctx.project + '/shared'
     const meta = {
       ...target,
+      ...(first.freshness ? { freshness: first.freshness } : {}),
       id: targetId,
       scope,
       signature,

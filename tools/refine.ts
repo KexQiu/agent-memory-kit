@@ -1,38 +1,28 @@
-import { hash, repo, state, mapping, registry, index, check } from './base.ts'
+import { candidates } from './inbox.ts'
+import { hash, repo, state, registry, index, check } from './base.ts'
 import { enqueue, visible, signatureFor } from './memory.ts'
 import { parseReview } from './dedup.ts'
-import { evidence, usable } from './evidence.ts'
+import { usable } from './evidence.ts'
 
 // 只有显式查看才返回本机建议。自动任务不读取提炼结果，不把项目原文拼进共享模板。
 export function distill(info, args: string[]) {
-  const reg = registry(),
-    ctx = mapping(info, reg)
-  check(ctx, '需进入已登记项目')
+  const reg = registry()
+  const { items: suggestions, ctx } = candidates(info)
   const rows = [
     ...index(),
     ...state.pending,
     ...state.review.filter((m) => m.scope),
   ]
-  // 采用稳定的候选标识，跨会话又出现同一句时不再推荐已经改写过的结论。
-  const signatures = new Set(
-    rows.flatMap((m) => [m.signature, ...(m.history || [])]),
-  )
-  const sources = new Set(rows.map((m) => m.source))
-  const known = new Set(
-    rows.filter((m) => visible(m, ctx, reg)).map((m) => m.text),
-  )
-  const suggestions = evidence(ctx).map((v) => {
-    const signature = signatureFor('repo', ctx, v.text)
-    const covered =
-      signatures.has(signature) ||
-      sources.has(hash('distill:' + v.id)) ||
-      known.has(v.text)
-    return { ...v, covered }
-  })
-  const available = suggestions.filter((v) => !v.covered)
+  const available = suggestions.filter((v) => v.actionable && !v.covered)
   const counts = {
     total: suggestions.length,
-    covered: suggestions.length - available.length,
+    covered: suggestions.filter((v) => v.covered).length,
+    ...(suggestions.some((v) => !v.covered && !v.actionable)
+      ? {
+          reviewed: suggestions.filter((v) => !v.covered && !v.actionable)
+            .length,
+        }
+      : {}),
     available: available.length,
   }
   if (!args.length) return counts
@@ -47,7 +37,13 @@ export function distill(info, args: string[]) {
       offset,
       items: available
         .slice(offset, offset + 20)
-        .map(({ proof, covered, ...v }) => v),
+        .map(({ id, text, kind, marked, sessions }) => ({
+          id,
+          text,
+          kind,
+          marked,
+          sessions,
+        })),
     }
   }
   const { apply, input } = parseReview(args, 'queue')
@@ -86,6 +82,7 @@ export function distill(info, args: string[]) {
       ctx,
       plan,
       suggestion.proof,
+      suggestion.previous,
     ]),
   )
   if (!apply) return { preview: true, ...plan, confirm: token }

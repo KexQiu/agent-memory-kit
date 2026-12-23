@@ -1,6 +1,6 @@
 {
   "name": "agent-memory-kit",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Git-backed scoped memory, skills and rules for local coding agents",
   "license": "MIT",
   "private": true,

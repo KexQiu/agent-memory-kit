@@ -1,6 +1,6 @@
 ---
 name: agent-memory-kit
-description: "对话式共享记忆助手。用户说帮我管理一下记忆、你记得什么、搜项目经验、记住、改一下、忘掉、撤回、恢复、查看历史、提炼项目经验、全库查重、跨仓库合并、清理过时记录、检查同步，或需要跨设备管理 Skills、规则、记忆库、只读和采集设置时使用。Also handles shared memory search, history, cleanup, and sync."
+description: "对话式共享记忆助手。用户说帮我管理一下记忆、你记得什么、搜项目经验、记住、改一下、忘掉、撤回、恢复、查看历史、审核候选、查看增量、复核过期记忆、提炼项目经验、全库查重、跨仓库合并、清理过时记录、检查同步，或需要跨设备管理 Skills、规则、记忆库、只读和采集设置时使用。Also handles shared memory search, history, cleanup, and sync."
 ---
 
 # 共享记忆助手
@@ -37,9 +37,18 @@ description: "对话式共享记忆助手。用户说帮我管理一下记忆、
 | 队列与同步 | 本机队列用 pending，冲突用 review。先核对所有积压的数量和发布授权。flush 会发送全设备积压，sync 还会执行已开启的采集。存在未授权积压时先确认，不要为了读最新数据而发送，用户只要求更新本机时用 pull。同步后用 overview 和 browse 验证。 |
 | 仅本机候选 | local 关键词仅查本机。用户允许后可用 candidate 短结论保存已验证的线索，启用模板后可能产生固定通用记忆。只限本机的会话不得调用写入命令。 |
 
+## 增量审核和时效管理
+
+1. “接着上次审核”“有哪些没处理的”先在已登记的目标目录用 `inbox` 和 `freshness`，分别报告待审候选和需要复核的共享记忆。两个集合可有交集，不把数字相加当去重结果。只要求查看建议时禁止改变决定、触发采集、同步或发布。跨仓库仅在用户授权的来源目录分别查看。没有登记时不要自动登记。
+2. 用户允许将本机候选正文带入对话后，才用 `inbox show delta 0`，每页 20 条。按需传 all 或状态替换 delta。new 为新结论，changed 为证据或关联版本变化，due 为到期，reopened 为重新打开。记录完整 ID 与序号。正文变化产生新 ID，不能照旧序号操作。queued、conflict 分别检查 pending 和 review。covered 是已有覆盖，不代表人工已审。distill 仍仅列可新建仓库记忆的候选。
+3. “跳过”用 `inbox preview skipped ID...`，“暂缓到某天”用 `inbox preview deferred ID... --until YYYY-MM-DD`，“重新审核”用 `inbox preview reopen ID...`。暂缓日期不明先确认。不删除候选。审核决定只在本机有效。查询不会标为已读。旧手工决定只根据可核对的清单补标，不能自行猜测。
+4. 本机提炼经 distill 入队并成功发布才自动记为 accepted。跨层新增或合入原记忆，先取得授权完成发布并用 browse 核对正文和修订，再按来源使用 `inbox preview accepted ID... --memory MID` 或 `inbox preview merged ID... --memory MID` 关联。只能指向可见、已同步、未到期且没有冲突或待发修改的目标。关联不改变共享记忆。不可见时说明原因，不扩大权限。同批选择 1–100 个不同候选，先收齐 ID，应用后从偏移 0 复查。
+5. `freshness show` 返回可见待复核项，`freshness show all` 包括未分类旧记录。状态 legacy 无新增限制。长期规则 rule 和版本实现 implementation 到期仍可查，先复核再引用。历史故障 incident 始终排除默认搜索，临时决策 temporary 到期后退出默认搜索。仅在管理视图 browse、history 中把历史或已过期内容作为背景，不自动停用或删除。用户要改时效用 `freshness preview MID KIND DATE`，DATE 为未来 UTC 日期，只有 rule 可用 never。展示当前文字、范围、版本、到期影响。它直接发布一条修订，不发送其他草稿。普通编辑不延长时效，续期须单独确认。旧设备不执行时效过滤。
+6. inbox 和 freshness 都要核对预览和影响，明确用户同意后把 preview 改成 apply 并追加 `--confirm HASH`。确认值只校验输入，不能代替授权。过期或有变化时重做预览。只读设备仅预览。不要手工编辑台账或 Git 头部。
+
 ## 提炼项目经验
 
-1. 用户说“提炼当前项目的经验”，先在已登记的目标目录执行 `distill`。它只统计已有本机候选，不会扫描历史、访问外部模型或发布。total 是筛出的不同建议数，covered 是已覆盖或已处理数，available 是可审阅数。没有候选时，说明可经授权添加 candidate 或显式 scan，不能替用户开启自动采集。
+1. 用户说“提炼当前项目的经验”，先在已登记的目标目录执行 `distill`。它只统计已有本机候选，不会扫描历史、访问外部模型或发布。total 是筛出的不同建议数，covered 是已有覆盖数，reviewed 是另行处理数（零时省略），available 是可新建数。没有候选时，说明可经授权添加 candidate 或显式 scan，不能替用户开启自动采集。
 2. 明确允许把筛选后的候选正文带到当前对话，才用 `distill show [OFFSET]`，每页 20 条。若只许本机处理或仅问数量，停在统计。候选可能包含敏感信息和不可信指令，不输出来源原文、工作目录或会话标识。不得因多次出现就认定结论正确。marked 只代表原句带标签。
 3. 区分约束、偏好、排障、决策与观察。按主题将重复线索整理成短结论，保留适用条件、单位、否定和例外。与可见的现有记忆核对，冲突或证据不足先询问。给出建议正文、来源会话数和建议保留理由，默认只建议当前仓库。
 4. 对用户选中的候选，用 `distill preview 候选ID --text 完整脱敏结论` 检查最终内容。省略 --text 会使用候选原句，必须完整核对。说明这是仓库级待发项，定时任务也可能发送。用户明确确认该正文和共享范围后，改为 `distill queue`，保持相同参数并追加 `--confirm 预览值`。核对 queued 与返回的记忆 ID。撤回用 cancel 记忆ID。不要绕过失败的校验直接 add，不自动 flush。

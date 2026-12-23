@@ -37,9 +37,17 @@ import { hookStatus, config, install, uninstall } from './install.ts'
 import { policy, configure, due } from './policy.ts'
 import { vault } from './vault.ts'
 import { dedup } from './dedup.ts'
+import { inbox } from './inbox.ts'
 import { distill } from './refine.ts'
 import { eligible } from './evidence.ts'
-import { overview, browse, history, health, batch } from './assistant.ts'
+import {
+  overview,
+  browse,
+  history,
+  health,
+  batch,
+  freshness,
+} from './assistant.ts'
 process.umask(0o077)
 const [op, ...args] = process.argv.slice(2),
   [a, b] = args
@@ -124,7 +132,7 @@ function hook() {
       )
     )
       console.log(
-        '使用 agent-memory-kit 技能处理共享记忆。管理先用 overview。授权跨库时用 health --vault，提炼先用 distill 看数量，展示候选和发布前分别确认。',
+        '使用 agent-memory-kit 技能处理共享记忆。管理先用 overview。授权跨库时用 health --vault，增量审核先用 inbox 及 freshness 看数量，展示候选和发布前分别确认。',
       )
   }
 }
@@ -239,6 +247,8 @@ function main() {
       print(health(here, rest.length ? Number(rest[0]) : 90, range))
       return
     }
+    case 'inbox':
+    case 'freshness':
     case 'distill':
     case 'dedup':
       check(
@@ -248,7 +258,15 @@ function main() {
           ),
         '仅限本机',
       )
-      print(op === 'dedup' ? dedup(here, args) : distill(here, args))
+      print(
+        op === 'inbox'
+          ? inbox(here, args)
+          : op === 'freshness'
+            ? freshness(here, args)
+            : op === 'dedup'
+              ? dedup(here, args)
+              : distill(here, args),
+      )
       return
     case 'batch':
       if (a === 'apply')
@@ -337,6 +355,7 @@ function main() {
     case 'pull':
       refresh()
       print(config())
+      delete state.error
       return
     case 'status':
       print(status())
@@ -487,6 +506,7 @@ function main() {
     case 'flush':
       check(!state.pause, '已暂停')
       flush()
+      delete state.error
       return
     default:
       throw Error(
@@ -497,7 +517,7 @@ function main() {
 try {
   if (!op || ['help', '--help', '-h'].includes(op))
     console.log(
-      'agent-memory-kit 0.4.0\noverview | browse [all|global|business|repo] [active|disabled|all] [QUERY] | health [DAYS] [--business|--vault] | dedup preview|apply business|global ID ID... [--confirm HASH] | distill [show [OFFSET]] | distill preview|queue ID [--text TEXT] [--confirm HASH] | history ID | batch preview merge|forget|restore ID ID... [--text TEXT] | batch apply merge|forget|restore ID ID... [--text TEXT] --confirm HASH\nvault discover | vault connect OWNER/REPO [--read-only] | vault create NAME --confirm | vault mark --confirm | config list | config set KEY VALUE [--global] | config unset KEY [--global] | init OWNER/REPO | install --approve-local | status | pending | cancel ID | discover | approve GROUP [ALIAS] | deny | revoke | list [QUERY] | add global|business|repo TEXT | edit ID TEXT | move ID SCOPE | forget ID | restore ID | sync | pull | flush | review | scan | candidate TEXT | local [QUERY] | templates [REPO...|--off] | diff KEY | enable KEY | pause | resume | uninstall',
+      'agent-memory-kit 0.5.0\ninbox [show [delta|all|STATUS] [OFFSET]] | inbox preview|apply accepted|merged|skipped|deferred|reopen ID... [--memory ID|--until YYYY-MM-DD] [--confirm HASH]\nfreshness [show [due|all]] | freshness preview|apply ID rule|implementation|incident|temporary YYYY-MM-DD|never [--confirm HASH]\noverview | browse [all|global|business|repo] [active|disabled|all] [QUERY] | health [DAYS] [--business|--vault] | dedup preview|apply business|global ID ID... [--confirm HASH] | distill [show [OFFSET]] | distill preview|queue ID [--text TEXT] [--confirm HASH] | history ID | batch preview merge|forget|restore ID ID... [--text TEXT] | batch apply merge|forget|restore ID ID... [--text TEXT] --confirm HASH\nvault discover | vault connect OWNER/REPO [--read-only] | vault create NAME --confirm | vault mark --confirm | config list | config set KEY VALUE [--global] | config unset KEY [--global] | init OWNER/REPO | install --approve-local | status | pending | cancel ID | discover | approve GROUP [ALIAS] | deny | revoke | list [QUERY] | add global|business|repo TEXT | edit ID TEXT | move ID SCOPE | forget ID | restore ID | sync | pull | flush | review | scan | candidate TEXT | local [QUERY] | templates [REPO...|--off] | diff KEY | enable KEY | pause | resume | uninstall',
     )
   else if (op === 'hook') hook()
   // 未到期时不争用同步锁，也不重写整份本地队列。持锁后再确认一次。
@@ -518,7 +538,8 @@ try {
       'history',
     ].includes(op) ||
     ((op === 'batch' || op === 'dedup') && a !== 'apply') ||
-    (op === 'distill' && a !== 'queue')
+    (op === 'distill' && a !== 'queue') ||
+    (['freshness', 'inbox'].includes(op) && a !== 'apply')
   )
     main()
   else

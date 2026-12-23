@@ -1,4 +1,10 @@
-import { hash, state, fs, join, restricted } from './base.ts'
+import { hash, repo, load, state, fs, join, restricted } from './base.ts'
+export function reviewKey(
+  id: string,
+  vault = load('settings.json').vaultId ?? null,
+) {
+  return hash(JSON.stringify([repo, vault, id]))
+}
 export const safe = (s: string) =>
   s.length >= 12 &&
   s.length < 330 &&
@@ -77,6 +83,8 @@ export function evidence(ctx) {
       kind,
       sessions: v.sessions.size,
       marked: v.marked,
+      // 增量只看这条结论及其来源集合；同一个长会话里更新别的结论不应全页重新排队。
+      fingerprint: hash(JSON.stringify([id, [...v.sessions].sort(), v.marked])),
       proof: hash(JSON.stringify([id, [...v.sources].sort()])),
     })
   }

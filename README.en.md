@@ -40,7 +40,22 @@ Ask “Check for duplicates and notes older than 90 days. Show me a merge propos
 
 Use overview, browse [scope] [status] [query], history ID, health [days] or batch preview merge|forget|restore via the CLI. Only after confirmation, switch preview to apply and append --confirm with the returned checksum. See --help for syntax and the [Skill](skills/agent-memory-kit/SKILL.md) for the confirmation flow.
 
-### Project insights and duplicate review (v0.4.0)
+### Incremental review and note lifetimes (v0.5.0)
+
+Ask the Skill to count new, changed and due suggestions first. In a registered repository, `inbox` returns counts only. With permission to expose local text, use `inbox show [delta|all|STATUS] [OFFSET]` for pages of 20. The default delta includes new, changed, due and reopened suggestions. Listing never acknowledges them. Changed wording produces a new ID. A different set of source sessions or a change to a linked revision can return an item to review. Pull before relying on another device’s changes.
+
+Use `inbox preview skipped ID...`, `inbox preview deferred ID... --until YYYY-MM-DD`, or `inbox preview reopen ID...`. To link one or more suggestions to a visible published note, use `inbox preview accepted ID... --memory MID` or `inbox preview merged ID... --memory MID`. This records a decision only. Publish or edit a note separately with explicit approval. A successfully published distillation is linked automatically. Queue cancellation leaves it unaccepted. Queued or conflicting items must be resolved first. Supply 1–100 unique full IDs per local scope. After approval, replace preview with apply and append `--confirm HASH` from that exact preview. Recheck the first page after each batch.
+
+Decisions stay in local state. Existing exact matches and known distillations are recognized. Review older manual decisions against their actual notes before linking them. No automatic migration or remote ledger is required. New devices cannot infer another device’s private review decisions.
+
+Use `freshness` for counts, `freshness show` for due items or `freshness show all` to inspect all active notes. Preview with `freshness preview MID KIND DATE`. Use a future UTC calendar date or never for rule only. After approval, `freshness apply MID KIND DATE --confirm HASH` publishes just that note’s new revision. This does not flush drafts. Both management workflows require a writable device for apply.
+
+- rule and implementation remain searchable and prompt for review when due.
+- incident is historical from the start. temporary drops out of default retrieval on the specified UTC date.
+- list, session counts and MCP search respect these boundaries. browse and history retain audit access. Invalid metadata is excluded from default search. Review or renew explicitly. Merging requires matching lifetime metadata.
+- Untagged legacy notes keep their old behavior. Only optional lifetime metadata travels with a note. Older clients can still read its text but ignore expiration and may drop metadata on edit. Upgrade relevant clients before relying on expiration.
+
+### Project insights and duplicate review
 
 Run `distill` in a registered project to count local suggestions. This does not scan history or call a model. Only after consent to show local text, use `distill show [OFFSET]` (20 per page). Suggestions are grouped by project, subdirectory, text and distinct sessions. Labels and frequency are hints. Verify conditions and exceptions. Preview a sanitized repository note using `distill preview ID --text TEXT`. After approval, switch preview to queue and append `--confirm HASH`. Scheduled sync may send queued notes. Cancel using the returned note ID. A change in evidence can require review.
 

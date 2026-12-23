@@ -1,4 +1,4 @@
-# Agent Memory Kit 安装指南 · v0.4.0
+# Agent Memory Kit 安装指南 · v0.5.0
 
 **给用户**　把下方这句话发给能联网、能操作本机终端的 Agent 即可。可以从任意目录开始，无需手动下载源码。
 
@@ -29,14 +29,14 @@ gh api --hostname github.com user --jq .login
 set -eu
 umask 077
 stage="$(mktemp -d /private/tmp/amk-install.XXXXXXXX)"
-archive="$stage/agent-memory-kit-v0.4.0.zip"
-url='https://github.com/KexQiu/agent-memory-kit/releases/download/v0.4.0/agent-memory-kit-v0.4.0.zip'
-expected='1df63d65054a96594055fabe3c481bc68fe41d98d81b1124e86e621b581517a1'
+archive="$stage/agent-memory-kit-v0.5.0.zip"
+url='https://github.com/KexQiu/agent-memory-kit/releases/download/v0.5.0/agent-memory-kit-v0.5.0.zip'
+expected='072b0875a6a536fa2c470fcd18b8389eccf0f52947bbd4c02d0499cc802302fa'
 /usr/bin/curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 --output "$archive" "$url"
 printf '%s  %s\n' "$expected" "$archive" | /usr/bin/shasum -a 256 -c -
 /usr/bin/unzip -q "$archive" -d "$stage"
 cd "$stage/agent-memory-kit"
-node -e "if (require('./package.json').version !== '0.4.0') process.exit(1)"
+node -e "if (require('./package.json').version !== '0.5.0') process.exit(1)"
 pwd
 ~~~
 
@@ -47,6 +47,8 @@ node --test test/*.test.ts
 ~~~
 
 ## 3. 先发现再接入，避免重复建库
+
+**已绑定并暂停的升级设备**先用 `node tools/cs.ts status` 核对旧库、暂停状态、读写模式和待发数量。目标一致时保留原绑定，跳过本节的发现、连接和创建。第 4 节跳过两处 config list，仅按授权执行原地安装和版本、status 核验。安装本身会刷新绑定库，若失败请报告，不要改绑。第 5 节只验收本机入口、status、overview 和任务声明，跳过 sync、pull、discover、list 以及后续项目验收。不要为完成验收执行 resume。
 
 使用者的资料只存进专用 GitHub 私有仓库。所有仓库读者都能读取全部历史。不要使用开源项目仓库，不要把已有库改成公开。在已验证的目录运行：
 
@@ -108,7 +110,7 @@ test -s "$HOME/.agents/skills/agent-memory-kit/SKILL.md"
 launchctl print "gui/$(id -u)/local.agent-memory-kit" | grep -E 'last exit|run interval|runs ='
 ~~~
 
-若启动任务正在同步，等它结束后重试。以 --help 首行核实工具版本 0.4.0，status.version 是数据仓库版本。检查目标与读写模式、Skill 文件、hooks.declared、lastSuccess、lastError、pending 和 review。默认空队列应为 0，有旧积压时报告数量。launchctl 的 60 秒表示本地检查间隔，实际同步分钟数以 status.intervalMinutes 为准。configReview 是本机待审项，不要自动启用。
+若启动任务正在同步，等它结束后重试。以 --help 首行核实工具版本 0.5.0，status.version 是数据仓库版本。检查目标与读写模式、Skill 文件、hooks.declared、lastSuccess、lastError、pending 和 review。默认空队列应为 0，有旧积压时报告数量。launchctl 的 60 秒表示本地检查间隔，实际同步分钟数以 status.intervalMinutes 为准。configReview 是本机待审项，不要自动启用。
 
 回到原工作目录。告诉用户在新 Codex 会话用 /hooks 审核，trust 为 unverified 不能报告已信任。接入项目先用 discover 核对 current.remote 和 match。第二台设备已有 match 时直接用 list 验证读取，不应重新 approve。未登记时经确认才可 approve GROUP。只读设备不登记、不写入。禁止自动生成验收记忆。
 
@@ -118,8 +120,23 @@ launchctl print "gui/$(id -u)/local.agent-memory-kit" | grep -E 'last exit|run i
 
 向用户介绍“按层级列出库存相关的记忆”“看看第二条的历史”“检查重复，先给我合并方案”。批量操作须展示具体方案，用户确认后直接发布所选记录。普通写入会排队，定时同步可能发送。升级沿用原私有库、项目登记及本机设置，无须重新建库或导入历史。
 
-v0.4.0 沿用旧库、旧登记和候选。升级不自动提炼、提升层级或合并。不要为验收执行 scan、templates、distill show、dedup apply 或写测试数据。升级时若用户只要求验证读取，使用 pull 和 status，不额外执行会采集和发送的 sync。建议所有写入设备都升级后再整理。
+v0.5.0 沿用旧库、旧登记和候选。普通安装不需要修改任何旧记忆。升级不自动提炼、提升层级或合并。不要为验收执行 scan、templates、distill show、dedup apply 或写测试数据。升级时若用户只要求验证读取，使用 pull 和 status，不额外执行会采集和发送的 sync。建议所有写入设备都升级后再整理。
 
 在已登记的目录，可用 health 只读检查当前范围。用户说“检查整个业务组”或“查整个记忆库”时，分别使用 health --business、health --vault。distill 默认只统计本机建议。候选正文进入对话、提炼入队和跨层级合并都需分别遵循 Skill 的确认流程。
 
 如需 MCP，使用已安装 CLI 脚本所指 runtime 版本目录下的 mcp.ts，见 README.md。临时目录不能作为长期路径。仅经要求才 uninstall，卸载保留本机备份和 Git 历史。
+
+## 7. v0.5.0 只读验收
+
+在已登记的项目用安装后的 CLI 运行下列命令。未登记时跳过 inbox，不要为了验收创建项目。暂停设备只运行 overview，跳过 inbox 和 freshness，明确报告尚未验收的项目。没有历史记录时计数可以为零。
+
+~~~sh
+amk="$HOME/.local/bin/agent-memory-kit"
+"$amk" overview
+"$amk" inbox
+"$amk" freshness
+~~~
+
+只报告数量，不打开候选正文。inbox 的 actionable 是本机需要增量审核的数量，freshness 的 actionable 是当前范围到期或标记异常的共享记忆数量。两项用途不同。overview 的 retrievable 会排除历史事件、过期临时项和无效时效记录。需要审计时可按授权使用 browse。
+
+审核决定保存在本机，旧手工合并、提升层级或跳过的决定需要用户核对后补标。新版沿用既有本机队列，安装旧版本时遗留的待发项不会自动变成已采纳。时效元数据跟随记忆同步，旧客户端能读正文但不执行新时效规则，旧版编辑还会有丢失元数据的风险。不要升级其他设备或更改共享库来完成验收。

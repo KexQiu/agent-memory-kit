@@ -11,3 +11,5 @@ Explain the CLI, user Skill, Codex hooks, local scheduling (default hourly sync)
 Keep distillation local by default. Ask before exposing candidate text to a model, queueing a specific note or broadening its visibility. Use extended audits only for the requested scope. Do not consolidate near matches automatically.
 
 For development keep tests offline with synthetic homes and fixtures. Do not run integration commands against a real vault. Update tests and documentation alongside behavior changes.
+
+For incremental review start with inbox and freshness counts. Show candidate text only with permission. Review decisions are local. A freshness change publishes one selected revision after confirmation. Never bulk-acknowledge old data on upgrade. Keep incidents and expired notes out of default retrieval.

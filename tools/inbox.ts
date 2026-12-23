@@ -1,0 +1,233 @@
+import {
+  check,
+  state,
+  registry,
+  mapping,
+  index,
+  hash,
+  date,
+  repo,
+  load,
+} from './base.ts'
+import { visible, signatureFor } from './memory.ts'
+import { evidence, reviewKey } from './evidence.ts'
+import { parseReview } from './dedup.ts'
+import { timing, today, isDay } from './freshness.ts'
+
+const decisions = ['accepted', 'merged', 'skipped', 'deferred', 'reopen']
+const actionable = ['new', 'changed', 'due', 'reopened']
+const statuses = [
+  ...actionable,
+  'accepted',
+  'merged',
+  'skipped',
+  'deferred',
+  'queued',
+  'conflict',
+  'covered',
+]
+const fullId = /^[a-f0-9]{24}$/
+
+// v0.5 候选台账：ID 已绑定仓库、登记代次、业务和子目录，另按库隔离。
+// 只存摘要和决定。候选来自仍获许可的本机证据，不能借台账恢复已排除的内容。
+
+export function candidates(info) {
+  const reg = registry(),
+    ctx = mapping(info, reg)
+  check(ctx, '需进入已登记项目')
+  const records = index()
+  const active = new Map(
+    records.filter((m) => visible(m, ctx, reg)).map((m) => [m.id, m]),
+  )
+  const pending = state.pending,
+    conflicts = state.review.filter((m) => m.scope)
+  const rows = [...records, ...pending, ...conflicts]
+  const signatures = new Set(
+    rows.flatMap((m) => [m.signature, ...(m.history || [])]),
+  )
+  const sources = new Set(rows.map((m) => m.source))
+  const known = new Set(
+    rows.filter((m) => visible(m, ctx, reg)).map((m) => m.text),
+  )
+  const vault = load('settings.json').vaultId ?? null
+  const bySource = new Map([...active.values()].map((m) => [m.source, m]))
+  const items = evidence(ctx).map((v) => {
+    const key = reviewKey(v.id, vault)
+    const previous = state.candidateReviews?.[key]
+    const signature = signatureFor('repo', ctx, v.text),
+      source = hash('distill:' + v.id)
+    const covered =
+      signatures.has(signature) || sources.has(source) || known.has(v.text)
+    const match = (m) =>
+      m.source === source ||
+      m.signature === signature ||
+      (m.text === v.text && visible(m, ctx, reg))
+    const target = active.get(previous?.memory)
+    const related = bySource.get(source)
+    // 本机审核和待发/冲突是两套状态。撤回待发不能留下“已采纳”的假记录。
+    let status
+    if (pending.some(match)) status = 'queued'
+    else if (conflicts.some(match)) status = 'conflict'
+    else if (!previous)
+      status = related
+        ? ['expired', 'due', 'invalid'].includes(timing(related).state)
+          ? 'due'
+          : 'accepted'
+        : covered
+          ? 'covered'
+          : 'new'
+    else if (previous.decision === 'reopen') status = 'reopened'
+    else if (previous.evidence !== v.fingerprint) status = 'changed'
+    else if (
+      previous.memory &&
+      (!target || target.revision !== previous.revision)
+    )
+      status = 'changed'
+    else if (previous.until && previous.until <= today()) status = 'due'
+    else if (
+      target &&
+      ['due', 'expired', 'invalid'].includes(timing(target).state)
+    )
+      status = 'due'
+    else status = previous.decision
+    const memory = previous ? target : related
+    return {
+      ...v,
+      key,
+      covered,
+      status,
+      previous,
+      actionable: actionable.includes(status),
+      ...(memory ? { memory: memory.id, memoryRevision: memory.revision } : {}),
+    }
+  })
+  return { items, ctx, active }
+}
+function summary(v) {
+  return {
+    id: v.id,
+    kind: v.kind,
+    sessions: v.sessions,
+    marked: v.marked,
+    status: v.status,
+    ...(v.previous
+      ? {
+          decision: v.previous.decision,
+          reviewedAt: v.previous.at,
+          until: v.previous.until,
+        }
+      : {}),
+    ...(v.memory ? { memory: v.memory, memoryRevision: v.memoryRevision } : {}),
+  }
+}
+export function inbox(info, args: string[]) {
+  const { items, active, ctx } = candidates(info)
+  const delta = items.filter((v) => v.actionable)
+  const counts = {
+    total: items.length,
+    actionable: delta.length,
+    byStatus: Object.fromEntries(
+      statuses.map((s) => [s, items.filter((v) => v.status === s).length]),
+    ),
+  }
+  if (!args.length) return counts
+  if (args[0] === 'show') {
+    const [, filter = 'delta', offset = '0'] = args
+    check(
+      args.length <= 3 &&
+        ['all', 'delta', ...statuses].includes(filter) &&
+        /^\d+$/.test(offset) &&
+        Number.isSafeInteger(+offset),
+      'inbox show [delta|all|STATUS] [OFFSET]',
+    )
+    const selected =
+      filter === 'delta'
+        ? delta
+        : filter === 'all'
+          ? items
+          : items.filter((v) => v.status === filter)
+    return {
+      ...counts,
+      filter,
+      matched: selected.length,
+      offset: +offset,
+      items: selected
+        .slice(+offset, +offset + 20)
+        .map((v) => ({ ...summary(v), text: v.text })),
+    }
+  }
+  const { apply, input } = parseReview(args)
+  const [decision, ...rest] = input
+  const linked = ['accepted', 'merged'].includes(decision)
+  const option = linked
+    ? '--memory'
+    : decision === 'deferred'
+      ? '--until'
+      : null
+  const ids = option ? rest.slice(0, -2) : rest
+  const value = rest.at(-1)
+  check(
+    decisions.includes(decision) &&
+      (!option || rest.at(-2) === option) &&
+      ids.length >= 1 &&
+      ids.length <= 100 &&
+      new Set(ids).size === ids.length &&
+      ids.every((id) => fullId.test(id)),
+    '审核需要 1–100 个不同的完整候选 ID，采纳或合并需 --memory ID，暂缓需 --until YYYY-MM-DD',
+  )
+  const target = linked ? active.get(value) : null
+  if (linked) {
+    check(
+      target &&
+        fullId.test(value) &&
+        ![...state.pending, ...state.review].some((m) => m.id === value),
+      '目标必须是当前可见、已同步且无冲突的有效记忆',
+    )
+    check(
+      !['invalid', 'expired', 'due'].includes(timing(target).state),
+      '目标已到期或时效异常，请先复核',
+    )
+  }
+  if (decision === 'deferred')
+    check(isDay(value) && value > today(), '暂缓日期必须是未来的 UTC 日期')
+  const selected = ids.map((id) => {
+    const row = items.find((v) => v.id === id)
+    check(
+      row && !['queued', 'conflict'].includes(row.status),
+      '候选已失效、待发或存在冲突',
+    )
+    return row
+  })
+  const plan = {
+    localOnly: true,
+    decision,
+    items: selected.map(summary),
+    ...(target
+      ? { memory: target.id, revision: target.revision, scope: target.scope }
+      : {}),
+    ...(decision === 'deferred' ? { until: value } : {}),
+  }
+  const token = hash(
+    JSON.stringify([
+      'inbox',
+      repo,
+      state.version,
+      ctx,
+      plan,
+      selected.map((v) => [v.key, v.proof, v.previous]),
+    ]),
+  )
+  if (!apply) return { ...plan, preview: true, confirm: token }
+  check(token === args.at(-1), '审核预览已失效，请重新确认')
+  const at = date()
+  const ledger = (state.candidateReviews ??= {})
+  for (const v of selected)
+    ledger[v.key] = {
+      decision,
+      at,
+      evidence: v.fingerprint,
+      ...(target ? { memory: target.id, revision: target.revision } : {}),
+      ...(decision === 'deferred' ? { until: value } : {}),
+    }
+  return { ...plan, applied: true, changed: selected.length }
+}

@@ -14,7 +14,8 @@ import {
   date,
   randomUUID,
 } from './base.ts'
-import { evidence } from './evidence.ts'
+import { timing, recallable } from './freshness.ts'
+import { evidence, reviewKey } from './evidence.ts'
 // 上层已覆盖时不再给子层新建副本。其他业务和同级仓库没有继承关系，不能静默丢掉它们的经验。
 function inherited(m, rows, reg) {
   if (m.scope === 'global') return false
@@ -112,9 +113,12 @@ export function list(info: any, q = '') {
   return index()
     .filter(
       (m) =>
-        visible(m, ctx, reg) && m.text.toLowerCase().includes(q.toLowerCase()),
+        visible(m, ctx, reg) &&
+        recallable(m) &&
+        m.text.toLowerCase().includes(q.toLowerCase()),
     )
-    .map(({ id, scope, project, text, revision }) => ({
+    .map(({ id, scope, project, text, revision, freshness }) => ({
+      ...(freshness !== undefined ? { timing: timing({ freshness }) } : {}),
       id,
       scope,
       project,
@@ -163,6 +167,9 @@ export function enqueue(
     return '已撤回'
   const m = {
     ...target,
+    ...(existing?.freshness !== undefined
+      ? { freshness: existing.freshness }
+      : {}),
     scope,
     id,
     signature,
@@ -263,6 +270,7 @@ export function flush() {
     // 先核验上层，只让确实会进入本次提交的新增项覆盖子层，避免上层冲突时静默丢掉有效草稿。
     const rank = { global: 0, business: 1, repo: 2 }
     const accepted = []
+    const links = []
     for (const m of [...state.pending].sort(
       (a, b) => rank[a.scope] - rank[b.scope],
     )) {
@@ -273,13 +281,16 @@ export function flush() {
       // 离线排队后，上层可能已由其他设备补齐。发送时重新核验，避免同批次重复或覆盖手工修订。
       if (m.revision === 1 && inherited(m, [...active, ...accepted], reg))
         continue
-      if (
-        m.origin === 'distilled' &&
-        !evidence(m).some(
-          (v) =>
-            v.proof === m.localProof && hash('distill:' + v.id) === m.source,
-        )
-      ) {
+      // 发送与本机采纳共用同一份已复核证据，避免再次扫描后关联到另一份来源。
+      const sourceEvidence =
+        m.origin === 'distilled'
+          ? evidence(m).find(
+              (v) =>
+                v.proof === m.localProof &&
+                hash('distill:' + v.id) === m.source,
+            )
+          : undefined
+      if (m.origin === 'distilled' && !sourceEvidence) {
         held.push({ ...m, reason: '提炼来源已改变或被排除，需重新审核' })
         continue
       }
@@ -307,6 +318,17 @@ export function flush() {
         held.push({ ...m, reason: 'conflict' })
         continue
       }
+      if (sourceEvidence)
+        links.push([
+          reviewKey(sourceEvidence.id),
+          {
+            decision: 'accepted',
+            at: date(),
+            evidence: sourceEvidence.fingerprint,
+            memory: m.id,
+            revision: m.revision,
+          },
+        ])
       if (m.revision === 1) accepted.push(m)
       const d =
         m.scope === 'global'
@@ -334,6 +356,12 @@ export function flush() {
     }
     try {
       commit(changes, 'chore(memory): sync reviewed knowledge')
+      // 只有发布成功才登记本机采纳。撤回、过期证据和发布冲突均不得写成已完成。
+      if (links.length)
+        Object.assign(
+          (state.candidateReviews ??= {}),
+          Object.fromEntries(links),
+        )
       state.review.push(...held)
       state.pending = []
       persist()

@@ -1,3 +1,4 @@
+import { stamp, timing, recallable, compatibleTime } from './freshness.ts'
 import { auditRows, exactGroups, parseReview, reviewedCommit } from './dedup.ts'
 import {
   check,
@@ -36,6 +37,7 @@ function entry(m) {
     revision: m.revision,
     updatedAt: m.updatedAt,
     origin: m.origin,
+    timing: timing(m),
   }
 }
 export function overview(info) {
@@ -51,6 +53,12 @@ export function overview(info) {
           scopes.map((s) => [s, active.filter((m) => m.scope === s).length]),
         ),
     disabled: state.pause ? null : rows.length - active.length,
+    retrievable: state.pause ? null : active.filter(recallable).length,
+    due: state.pause
+      ? null
+      : active.filter((m) =>
+          ['due', 'expired', 'invalid'].includes(timing(m).state),
+        ).length,
     paused: !!state.pause,
     readOnly: settings.effective['sync.readOnly'],
     device: {
@@ -195,6 +203,15 @@ export function health(info, days = 90, range = 'current') {
     total: active.length,
     exact,
     extraCopies: exact.reduce((n, g) => n + g.members.length - 1, 0),
+    timing: {
+      dueIds: active.filter((m) => timing(m).state === 'due').map((m) => m.id),
+      expiredIds: active
+        .filter((m) => timing(m).state === 'expired')
+        .map((m) => m.id),
+      invalidIds: active
+        .filter((m) => timing(m).state === 'invalid')
+        .map((m) => m.id),
+    },
     reviewAgeIds,
     compared: sample.length,
     similarCount: similar.length,
@@ -245,6 +262,7 @@ export function batch(info, args: string[]) {
     '包含不适合发布的内容',
   )
   if (action === 'merge') {
+    compatibleTime(selected)
     const signature = signatureFor(first.scope, first, text)
     check(
       ![...rows, ...state.pending].some(
@@ -292,5 +310,88 @@ export function batch(info, args: string[]) {
     changed: files.size,
     version: state.version,
     ids,
+  }
+}
+
+// v0.5 时效是共享记忆的可选元数据。复核独立提交，不能顺带发送设备草稿。
+// 旧记录没有时效标记时延续原读取行为，不从更新时间推断业务结论失效。
+export function freshness(info, args: string[]) {
+  if (!args.length || args[0] === 'show') {
+    const mode = args[1] ?? 'due'
+    check(
+      args.length <= 2 && ['due', 'all'].includes(mode),
+      'freshness show [due|all]',
+    )
+    const { rows } = context(info)
+    const active = rows.filter((m) => m.status === 'active')
+    const due = active.filter((m) =>
+      ['expired', 'due', 'invalid'].includes(timing(m).state),
+    )
+    const stats = {
+      total: active.length,
+      actionable: due.length,
+      byKind: Object.fromEntries(
+        [
+          'legacy',
+          'rule',
+          'temporary',
+          'implementation',
+          'incident',
+          'invalid',
+        ].map((k) => [k, active.filter((m) => timing(m).kind === k).length]),
+      ),
+    }
+    if (!args.length) return stats
+    return { ...stats, items: (mode === 'due' ? due : active).map(entry) }
+  }
+  const { apply, input } = parseReview(args)
+  const [id, kind, until] = input
+  check(input.length === 3 && idPattern.test(id), '需要记忆 ID、类别和日期')
+  const next = stamp(kind, until)
+  if (apply) refresh()
+  const { ctx, rows } = context(info)
+  const [m, ...rest] = rows.filter((v) => v.id === id)
+  check(
+    m &&
+      !rest.length &&
+      m.status === 'active' &&
+      (m.scope === 'global' ||
+        (ctx?.key === m.key && ctx?.prefix === m.prefix)),
+    '请在有效记忆的来源仓库操作',
+  )
+  check(
+    ![...state.review, ...state.pending].some((v) => v.id === id),
+    '记忆有待发或冲突修改',
+  )
+  check(!restricted(m.text), '内容需要人工检查')
+  const after = timing({ freshness: next })
+  check(JSON.stringify(timing(m)) !== JSON.stringify(after), '时效未变化')
+  const plan = {
+    before: entry(m),
+    after,
+    retrievable: recallable({ freshness: next }),
+  }
+  const token = hash(
+    JSON.stringify(['freshness', repo, state.version, ctx, plan]),
+  )
+  if (!apply) return { ...plan, preview: true, confirm: token }
+  check(token === args.at(-1), '时效预览已失效，请重新确认')
+  const { file, text, ...meta } = m
+  const updated = {
+    ...meta,
+    freshness: next,
+    revision: m.revision + 1,
+    updatedAt: date(),
+  }
+  reviewedCommit(
+    new Map([[file, JSON.stringify(updated) + '\n' + text + '\n']]),
+    'chore(memory): review note freshness',
+  )
+  return {
+    applied: true,
+    id,
+    revision: updated.revision,
+    version: state.version,
+    timing: after,
   }
 }

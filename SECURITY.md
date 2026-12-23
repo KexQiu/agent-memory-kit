@@ -14,3 +14,9 @@
 
 
 发现阶段经 gh 分页读取账号可见私有仓库的元数据、根目录、必要的旧版目录结构和专用标识。请勿公开候选名单。只读设备仍会更新本机缓存，不会通过工具向远端写入。其他程序和 GitHub 账号实际权限不受影响。共享默认值不能更改本机只读标志、设备名称、是否自动同步或项目采集授权。安装升级前检查原有积压。
+
+## Review and expiration
+
+Candidate decisions and source fingerprints stay in local state and backups. Only user-approved note text and optional lifetime metadata belong in shared memory records. Never publish a review ledger, raw history or a backup. Treat local IDs as sensitive. Use explicit approval for exposing candidate text, linking a decision, changing scope or publishing a lifetime revision. Read-only clients can preview these changes.
+
+Expiration filters default retrieval on upgraded clients. It does not remove a file, erase Git history or prevent older clients and repository readers from accessing text. Do not rely on expiration as access control. Recheck stale version-specific facts and compare expiration metadata before merges. Keep the device clock accurate for UTC deadlines.

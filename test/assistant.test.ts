@@ -424,3 +424,242 @@ test('上层已停用的固定模板不再从仓库自动复活，保留相反�
   assert(audit.similarCount > 0)
   assert.throws(() => a('dedup', 'preview', 'business', x, y))
 })
+
+function confirmReview(cli, op, ...args) {
+  const plan = cli(op, 'preview', ...args)
+  assert.equal(plan.preview, true)
+  return cli(op, 'apply', ...args, '--confirm', plan.confirm)
+}
+const afterDays = (days) =>
+  new Date(Date.now() + days * 86400000).toISOString().slice(0, 10)
+
+test('增量审核只保存本机指纹，重复采集幂等，证据、授权和确认值变化保护', (t) => {
+  const { a, b, h, session, other, head } = fixture(t)
+  other('approve', 'shop')
+  const one = '需复查的展厅必须在开馆前一小时完成清点。'
+  const two = '特殊场次必须事先安排两名检票人员。'
+  session('local-review-test')
+  a('candidate', one)
+  a('candidate', two)
+  session('operator')
+  const base = head()
+  const dir = h + '/Library/Application Support/AgentMemoryKit/'
+  const saved = fs.readFileSync(dir + 'state.json', 'utf8')
+  const stats = a('inbox')
+  assert.equal(stats.actionable, 2)
+  assert(!JSON.stringify(stats).includes(one))
+  const view = a('inbox', 'show')
+  const [id, second] = view.items.map((x) => x.id)
+  assert(!JSON.stringify(view).includes('fingerprint'))
+  assert.throws(() => a('inbox', 'preview', 'skipped', id, id))
+  assert.throws(() => a('inbox', 'preview', 'skipped', id, second.slice(0, 8)))
+  assert.throws(() => other('inbox', 'preview', 'skipped', id))
+  assert.throws(() =>
+    a('inbox', 'preview', 'deferred', id, '--until', '2025-02-29'),
+  )
+  const initial = a('inbox', 'preview', 'skipped', id, second)
+  assert.equal(fs.readFileSync(dir + 'state.json', 'utf8'), saved)
+  assert.throws(() =>
+    a('inbox', 'apply', 'skipped', second, id, '--confirm', initial.confirm),
+  )
+  confirmReview(a, 'inbox', 'skipped', id, second)
+  assert.equal(a('inbox').actionable, 0)
+  assert.equal(a('distill').available, 0)
+  assert.throws(() =>
+    a('inbox', 'apply', 'skipped', id, second, '--confirm', initial.confirm),
+  )
+  confirmReview(a, 'inbox', 'reopen', id)
+  assert.equal(a('inbox', 'show').items[0].status, 'reopened')
+  confirmReview(a, 'inbox', 'deferred', id, '--until', afterDays(5))
+  assert.equal(a('inbox', 'show', 'deferred').matched, 1)
+  assert.equal(a('inbox', 'show').matched, 0)
+  const state = JSON.parse(fs.readFileSync(dir + 'state.json', 'utf8'))
+  const ledger = JSON.stringify(state.candidateReviews)
+  assert(
+    !ledger.includes('local-review-test') &&
+      !ledger.includes(one) &&
+      !ledger.includes(two),
+  )
+  Object.values(state.candidateReviews).find(
+    (r: any) => r.decision === 'deferred',
+  ).until = afterDays(0)
+  fs.writeFileSync(dir + 'state.json', JSON.stringify(state))
+  assert.equal(a('inbox').byStatus.due, 1)
+  const stale = a('inbox', 'preview', 'skipped', id)
+  const msg = view.items[0].text
+  session('local-review-test')
+  a('candidate', msg)
+  assert.equal(a('inbox').byStatus.due, 1)
+  session('another-source')
+  a('candidate', msg)
+  assert.equal(a('inbox', 'show').items[0].status, 'changed')
+  assert.throws(() =>
+    a('inbox', 'apply', 'skipped', id, '--confirm', stale.confirm),
+  )
+  assert.equal(a('pending').length, 0)
+  assert.equal(head(), base)
+  b('pull')
+  assert.equal(b('inbox').total, 0)
+})
+
+test('跨层采纳和合并只能关联可见的已发布版本，目标变化后只重审有关条目', (t) => {
+  const { a, b, other, head } = fixture(t)
+  other('approve', 'shop')
+  a('candidate', '闭馆前必须先核对场地内的剩余游客人数。')
+  a('candidate', '闭馆前必须先确认线下服务台的订单均已结算。')
+  const ids = a('inbox', 'show').items.map((v) => v.id)
+  const shared = a('add', 'business', '每日闭馆前检查游客和当日订单。')
+  const hidden = other('add', 'repo', '其他入口需要安排独立的场地清理。')
+  assert.throws(() =>
+    a('inbox', 'preview', 'accepted', ids[0], '--memory', shared),
+  )
+  a('flush')
+  const base = head()
+  assert.throws(() =>
+    a('inbox', 'preview', 'merged', ...ids, '--memory', hidden),
+  )
+  confirmReview(a, 'inbox', 'accepted', ids[0], '--memory', shared)
+  confirmReview(a, 'inbox', 'merged', ids[1], '--memory', shared)
+  assert.equal(a('inbox').byStatus.accepted, 1)
+  assert.equal(a('inbox').byStatus.merged, 1)
+  assert.equal(a('distill').available, 0)
+  assert.equal(head(), base)
+  b('pull')
+  b('edit', shared, '先核对当日订单，再检查馆内的游客。')
+  b('flush')
+  a('pull')
+  assert.equal(a('inbox').byStatus.changed, 2)
+  confirmReview(a, 'inbox', 'merged', ...ids, '--memory', shared)
+  assert.equal(a('inbox').actionable, 0)
+  a('forget', shared)
+  a('flush')
+  assert.equal(a('inbox').actionable, 2)
+  assert(!JSON.stringify(a('inbox', 'show')).includes(shared))
+})
+
+test('时效分类只修改指定记忆，跨设备保留，兼容旧数据和显式复核', (t) => {
+  const { a, b, other, head } = fixture(t)
+  const id = a('add', 'repo', '当日通行手环由现场入口核验。')
+  a('flush')
+  b('pull')
+  assert.equal(b('freshness').byKind.legacy, 1)
+  const draft = a('add', 'global', '仅供下次会议核对的排班草稿。')
+  const base = head()
+  const args = [id, 'temporary', afterDays(2)]
+  const stale = a('freshness', 'preview', ...args)
+  assert.throws(() => a('freshness', 'preview', id, 'temporary', 'never'))
+  assert.throws(() => a('freshness', 'preview', id, 'rule', afterDays(0)))
+  assert.throws(() =>
+    a('freshness', 'preview', id, 'implementation', '2099-02-29'),
+  )
+  assert.throws(() => other('freshness', 'preview', ...args))
+  assert.equal(head(), base)
+  confirmReview(b, 'freshness', id, 'incident', afterDays(1))
+  assert.throws(() =>
+    a('freshness', 'apply', ...args, '--confirm', stale.confirm),
+  )
+  assert.equal(a('list').length, 0)
+  assert.equal(a('overview').retrievable, 0)
+  assert.equal(a('browse')[0].timing.state, 'historical')
+  assert.equal(a('pending')[0].id, draft)
+  assert.equal(b('browse', 'global').length, 0)
+  confirmReview(a, 'freshness', ...args)
+  assert.equal(a('list')[0].timing.kind, 'temporary')
+  a('cancel', draft)
+  a('edit', id, '以当日手环为准，核对预约入场时间。')
+  assert.throws(() => a('freshness', 'preview', id, 'rule', 'never'))
+  a('flush')
+  b('pull')
+  assert.equal(b('browse')[0].timing.until, args[2])
+  const frozen = b('freshness', 'preview', id, 'rule', 'never')
+  b('config', 'set', 'sync.readOnly', 'true')
+  assert.throws(
+    () =>
+      b('freshness', 'apply', id, 'rule', 'never', '--confirm', frozen.confirm),
+    /只读/,
+  )
+  confirmReview(a, 'freshness', id, 'rule', 'never')
+  assert.equal(a('history', id).revisions.at(-1).timing.kind, 'legacy')
+  assert.equal(a('list')[0].timing.until, null)
+})
+
+test('提炼入队后仅在同步成功时采纳，撤回可见，证据增加后重新审核而不重复发布', (t) => {
+  const { a, session, h } = fixture(t)
+  const note = '展馆入口每天必须提前十分钟打开通道。'
+  session('early')
+  a('candidate', note)
+  const id = a('inbox', 'show').items[0].id
+  const queue = () =>
+    a('distill', 'queue', id, '--confirm', a('distill', 'preview', id).confirm)
+  const first = queue()
+  assert.equal(a('inbox').byStatus.queued, 1)
+  assert.throws(() => a('inbox', 'preview', 'skipped', id))
+  a('cancel', first.id)
+  assert.equal(a('inbox').byStatus.new, 1)
+  const q = queue()
+  a('flush')
+  assert.equal(a('inbox').byStatus.accepted, 1)
+  session('later')
+  a('candidate', note)
+  assert.equal(a('inbox').byStatus.changed, 1)
+  assert.equal(a('distill').available, 0)
+  confirmReview(a, 'inbox', 'accepted', id, '--memory', q.id)
+  assert.equal(a('inbox').actionable, 0)
+  const dir = h + '/Library/Application Support/AgentMemoryKit'
+  const raw = fs.readFileSync(
+    dir + '/mirror/memories/projects/shop/repositories/app/' + q.id + '.md',
+    'utf8',
+  )
+  assert(!/fingerprint|candidateReviews|localProof|early|later/.test(raw))
+  const preview = a('inbox', 'preview', 'skipped', id)
+  a('config', 'set', 'sync.readOnly', 'true')
+  assert.throws(
+    () => a('inbox', 'apply', 'skipped', id, '--confirm', preview.confirm),
+    /只读/,
+  )
+})
+
+test('UTC 到期日、历史事件和异常分类不作为当前经验，复核提示保留长期规则', async () => {
+  const { timing, recallable } = await import('../tools/freshness.ts')
+  const make = (kind) => ({
+    freshness: { kind, checkedOn: afterDays(-1), until: afterDays(0) },
+  })
+  assert.equal(timing(make('implementation')).state, 'due')
+  assert(recallable(make('rule')))
+  assert(!recallable(make('temporary')))
+  assert(!recallable(make('incident')))
+  assert(!recallable(make('invalid')))
+  assert(recallable({}))
+})
+test('过期项从检索排除，体检仍提示，旧库条目与到期条目不能误合并', (t) => {
+  const { a, other, h, head } = fixture(t)
+  other('approve', 'shop')
+  const text = '节庆时段只允许预约观众使用快速入口。'
+  const id = a('add', 'repo', text)
+  const sibling = other('add', 'repo', text)
+  const another = a('add', 'repo', '客流过高时请优先启用备用通道。')
+  a('flush')
+  const before = head()
+  // 只在合成的离线副本中回放已过期状态，跨日期测试不更改系统时钟。
+  const file =
+    h +
+    '/Library/Application Support/AgentMemoryKit/mirror/memories/projects/shop/repositories/app/' +
+    id +
+    '.md'
+  const [header, ...body] = fs.readFileSync(file, 'utf8').split('\n')
+  const meta = JSON.parse(header)
+  meta.freshness = {
+    kind: 'temporary',
+    checkedOn: afterDays(-2),
+    until: afterDays(-1),
+  }
+  fs.writeFileSync(file, [JSON.stringify(meta), ...body].join('\n'))
+  assert.equal(a('list', text).length, 0)
+  assert.equal(a('browse', 'repo', 'active', text)[0].timing.state, 'expired')
+  assert.deepEqual(a('health').timing.expiredIds, [id])
+  assert.equal(a('freshness', 'show').items[0].id, id)
+  assert.equal(a('overview').retrievable, 1)
+  assert.throws(() => a('dedup', 'preview', 'business', id, sibling), /时效/)
+  assert.throws(() => a('batch', 'preview', 'merge', id, another), /时效/)
+  assert.equal(head(), before)
+})
