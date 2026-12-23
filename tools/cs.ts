@@ -36,6 +36,7 @@ import { matches } from './templates.ts'
 import { hookStatus, config, install, uninstall } from './install.ts'
 import { policy, configure, due } from './policy.ts'
 import { vault } from './vault.ts'
+import { overview, browse, history, health, batch } from './assistant.ts'
 process.umask(0o077)
 const [op, ...args] = process.argv.slice(2),
   [a, b] = args
@@ -115,10 +116,12 @@ function hook() {
       )
     if (
       ev === 'UserPromptSubmit' &&
-      /记住|共享记忆|长期约定|纠正记忆/.test(input.prompt || '')
+      /记住|记忆|长期约定|整理重复|撤回记录|memory management/i.test(
+        input.prompt || '',
+      )
     )
       console.log(
-        '请按 agent-memory-kit 技能处理用户明确指定的记忆操作，凭证和本机资料不得共享。',
+        '使用 agent-memory-kit 技能处理共享记忆。管理请求先用 overview；批量操作先预览，用户确认后才能发布。',
       )
   }
 }
@@ -186,6 +189,7 @@ function main() {
     state.pause &&
     ![
       'status',
+      'overview',
       'init',
       'install',
       'pending',
@@ -211,6 +215,28 @@ function main() {
       '仅限本机',
     )
   switch (op) {
+    case 'overview':
+      print(overview(here))
+      return
+    case 'browse':
+      print(browse(here, a, b, args.slice(2).join(' ')))
+      return
+    case 'history':
+      print(history(here, a))
+      return
+    case 'health':
+      print(health(here, a === undefined ? 90 : Number(a)))
+      return
+    case 'batch':
+      if (a === 'apply')
+        check(
+          !fs.existsSync(
+            join('blocked', hash(process.env.CODEX_THREAD_ID || '')),
+          ),
+          '仅限本机',
+        )
+      print(batch(here, args))
+      return
     case 'templates': {
       if (args.length) {
         const settings = load('settings.json'),
@@ -454,7 +480,7 @@ function main() {
 try {
   if (!op || ['help', '--help', '-h'].includes(op))
     console.log(
-      'agent-memory-kit 0.2.0\nvault discover | vault connect OWNER/REPO [--read-only] | vault create NAME --confirm | vault mark --confirm | config list | config set KEY VALUE [--global] | config unset KEY [--global] | init OWNER/REPO | install --approve-local | status | pending | cancel ID | discover | approve GROUP [ALIAS] | deny | revoke | list [QUERY] | add global|business|repo TEXT | edit ID TEXT | move ID SCOPE | forget ID | restore ID | sync | pull | flush | review | scan | candidate TEXT | local [QUERY] | templates [REPO...|--off] | diff KEY | enable KEY | pause | resume | uninstall',
+      'agent-memory-kit 0.3.0\noverview | browse [all|global|business|repo] [active|disabled|all] [QUERY] | health [DAYS] | history ID | batch preview merge|forget|restore ID ID... [--text TEXT] | batch apply merge|forget|restore ID ID... [--text TEXT] --confirm HASH\nvault discover | vault connect OWNER/REPO [--read-only] | vault create NAME --confirm | vault mark --confirm | config list | config set KEY VALUE [--global] | config unset KEY [--global] | init OWNER/REPO | install --approve-local | status | pending | cancel ID | discover | approve GROUP [ALIAS] | deny | revoke | list [QUERY] | add global|business|repo TEXT | edit ID TEXT | move ID SCOPE | forget ID | restore ID | sync | pull | flush | review | scan | candidate TEXT | local [QUERY] | templates [REPO...|--off] | diff KEY | enable KEY | pause | resume | uninstall',
     )
   else if (op === 'hook') hook()
   // 未到期时不争用同步锁，也不重写整份本地队列。持锁后再确认一次。
@@ -464,7 +490,19 @@ try {
     fs.existsSync(join('lock', 'pid')) &&
     Date.now() - fs.statSync(join('lock', 'pid')).mtimeMs < 60000
   ) {
-  } else if (['status', 'list', 'review'].includes(op)) main()
+  } else if (
+    [
+      'status',
+      'list',
+      'review',
+      'overview',
+      'browse',
+      'health',
+      'history',
+    ].includes(op) ||
+    (op === 'batch' && a !== 'apply')
+  )
+    main()
   else
     guard(() => {
       try {

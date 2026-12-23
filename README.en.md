@@ -32,7 +32,15 @@ Skip creation on subsequent Macs. Installation adds a CLI, a user Skill, hooks i
 "$amk" list Inventory
 ~~~
 
-For MCP stdio launch node with absolute arguments for tools/mcp.ts and your project directory. The server exposes memory_search and memory_status by default. Append --write only if the client may queue repository changes and flush all pending notes. See the [configuration example](README.md#mcp-接入).
+## Conversational memory management
+
+From a project, ask the installed agent-memory-kit Skill “What do you remember about this project?” or “List checkout rules by scope.” Refer to the displayed numbers, e.g. “Show the history of the second note” or “Undo my unsent edit.” Queued changes may be sent by the scheduler. Disabled notes can be restored. Git history persists.
+
+Ask “Check for duplicates and notes older than 90 days. Show me a merge proposal first.” The Skill compares text within each scope among the latest 500 active notes, reports up to 30 pairs and checks up to 50 related commits per history query. Review the exact text and affected notes before confirming. A batch merges, disables or restores 2–30 notes of one scope and origin in a single publication, leaving unrelated drafts queued. Preview again if the base changes.
+
+Use overview, browse [scope] [status] [query], history ID, health [days] or batch preview merge|forget|restore via the CLI. Only after confirmation, switch preview to apply and append --confirm with the returned checksum. See --help for syntax and the [Skill](skills/agent-memory-kit/SKILL.md) for the confirmation flow.
+
+For MCP stdio launch node with absolute arguments for tools/mcp.ts and your project directory. The server exposes memory_overview, memory_search, memory_history, memory_health and memory_status by default. Append --write only if the client may queue repository changes and flush all pending notes. See the [configuration example](README.md#mcp-接入).
 
 All vault readers can access all history. Scopes filter retrieval only. Never store secrets. Remote skills, AGENTS.md and rules require version-specific approval. Automatic history scanning is opt-in. Use pause, resume and uninstall for local control. Backups and Git history persist. [MIT](LICENSE).
 

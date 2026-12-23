@@ -99,6 +99,18 @@ const norm = (s: string) =>
     .normalize('NFKC')
     .replace(/[\s。，、.!?]/g, '')
     .toLowerCase()
+export function signatureFor(scope: string, target: any, text: string) {
+  return hash(
+    [
+      scope,
+      target.project,
+      scope === 'repo'
+        ? [target.key, target.prefix, target.epoch].join('/')
+        : '',
+      norm(text),
+    ].join('|'),
+  )
+}
 export function enqueue(
   ctx: any,
   scope: string,
@@ -116,16 +128,7 @@ export function enqueue(
     scope === 'global' ? { repo: 'global', project: 'global' } : ctx
   check(target && slug(target.project) && slug(target.repo), '未登记工作区')
   check(!restricted(text), '内容过长、为空或含敏感信息/执行指令，请精简脱敏')
-  const signature = hash(
-    [
-      scope,
-      target.project,
-      scope === 'repo'
-        ? [target.key, target.prefix, target.epoch].join('/')
-        : '',
-      norm(text),
-    ].join('|'),
-  )
+  const signature = signatureFor(scope, target, text)
   const id = existing?.id || signature.slice(0, 24)
   if (origin === 'template' && state.cancelledTemplates?.includes(signature))
     return '已撤回'

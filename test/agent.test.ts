@@ -71,7 +71,7 @@ test('MCP 初始化、只读、越权拒绝、入队、同步、修改和停用'
       .split('\n')
       .map((l) => JSON.parse(l).result)
     assert.equal(out[0].protocolVersion, '2025-06-18')
-    assert.equal(out[1].tools.length, write ? 8 : 2)
+    assert.equal(out[1].tools.length, write ? 11 : 5)
     return out
       .slice(2)
       .map((x) => (x.isError ? 'error' : JSON.parse(x.content[0].text)))
@@ -113,6 +113,15 @@ test('MCP 初始化、只读、越权拒绝、入队、同步、修改和停用'
   assert.equal(done.pending, 0)
   assert.equal(hits[0].id, added.id)
   const id = added.id
+  const [overview, health, history] = session(
+    false,
+    ['memory_overview'],
+    ['memory_health'],
+    ['memory_history', { id }],
+  )
+  assert.equal(overview.counts.repo, 1)
+  assert.equal(health.compared, 2)
+  assert.equal(history.revisions[0].id, id)
   const result = session(
     true,
     ['memory_edit', { id, text: 'Use local fixtures' }],
