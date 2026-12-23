@@ -8,8 +8,9 @@ import {
   date,
   repo,
   load,
+  git,
 } from './base.ts'
-import { visible, signatureFor } from './memory.ts'
+import { visible, signatureFor, reviewDigest } from './memory.ts'
 import { evidence, reviewKey } from './evidence.ts'
 import { parseReview } from './dedup.ts'
 import { timing, today, isDay } from './freshness.ts'
@@ -27,6 +28,62 @@ const statuses = [
   'covered',
 ]
 const fullId = /^[a-f0-9]{24}$/
+
+// v0.5.0 只记录修订号。修订前进后，按该文件的一版一次提交回看本地快照。
+// 不按提交说明猜测调期，不访问远端。路径变化、缺失历史和版本不符均要求复核。
+function previousDigest(target, revision) {
+  const offset = target.revision - revision
+  if (
+    !Number.isSafeInteger(offset) ||
+    offset < 1 ||
+    !/^[a-f0-9]{40,64}$/.test(state.version) ||
+    !/^memories\/[a-zA-Z0-9_.\/-]+\.md$/.test(target.file)
+  )
+    return null
+  try {
+    const sha = git(
+      'log',
+      '--first-parent',
+      '--no-renames',
+      '--format=%H',
+      '--skip=' + offset,
+      '-1',
+      state.version,
+      '--',
+      ':(literal)' + target.file,
+    )
+    if (!/^[a-f0-9]{40,64}$/.test(sha)) return null
+    const [header, ...body] = git('show', sha + ':' + target.file).split('\n')
+    const prior = JSON.parse(header)
+    if (prior.moved || prior.id !== target.id || prior.revision !== revision)
+      return null
+    return reviewDigest({ ...prior, text: body.join('\n') })
+  } catch {
+    return null
+  }
+}
+
+// 同一次列表查询中，多条候选可关联同一修订。只复用本次结果，避免跨库或快照串用。
+function linkedChanges() {
+  const cache = new Map()
+  return (target, previous) => {
+    const revision = previous.revision
+    if (
+      !target ||
+      !Number.isSafeInteger(revision) ||
+      revision < 1 ||
+      target.revision < revision
+    )
+      return true
+    if (previous.memoryDigest !== undefined)
+      return previous.memoryDigest !== reviewDigest(target)
+    if (target.revision === revision) return false
+    const key = target.id + ':' + revision
+    if (!cache.has(key))
+      cache.set(key, previousDigest(target, revision) !== reviewDigest(target))
+    return cache.get(key)
+  }
+}
 
 // v0.5 候选台账：ID 已绑定仓库、登记代次、业务和子目录，另按库隔离。
 // 只存摘要和决定。候选来自仍获许可的本机证据，不能借台账恢复已排除的内容。
@@ -51,6 +108,7 @@ export function candidates(info) {
   )
   const vault = load('settings.json').vaultId ?? null
   const bySource = new Map([...active.values()].map((m) => [m.source, m]))
+  const changed = linkedChanges()
   const items = evidence(ctx).map((v) => {
     const key = reviewKey(v.id, vault)
     const previous = state.candidateReviews?.[key]
@@ -78,11 +136,7 @@ export function candidates(info) {
           : 'new'
     else if (previous.decision === 'reopen') status = 'reopened'
     else if (previous.evidence !== v.fingerprint) status = 'changed'
-    else if (
-      previous.memory &&
-      (!target || target.revision !== previous.revision)
-    )
-      status = 'changed'
+    else if (previous.memory && changed(target, previous)) status = 'changed'
     else if (previous.until && previous.until <= today()) status = 'due'
     else if (
       target &&
@@ -226,7 +280,13 @@ export function inbox(info, args: string[]) {
       decision,
       at,
       evidence: v.fingerprint,
-      ...(target ? { memory: target.id, revision: target.revision } : {}),
+      ...(target
+        ? {
+            memory: target.id,
+            revision: target.revision,
+            memoryDigest: reviewDigest(target),
+          }
+        : {}),
       ...(decision === 'deferred' ? { until: value } : {}),
     }
   return { ...plan, applied: true, changed: selected.length }

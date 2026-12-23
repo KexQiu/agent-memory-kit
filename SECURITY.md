@@ -20,3 +20,5 @@
 Candidate decisions and source fingerprints stay in local state and backups. Only user-approved note text and optional lifetime metadata belong in shared memory records. Never publish a review ledger, raw history or a backup. Treat local IDs as sensitive. Use explicit approval for exposing candidate text, linking a decision, changing scope or publishing a lifetime revision. Read-only clients can preview these changes.
 
 Expiration filters default retrieval on upgraded clients. It does not remove a file, erase Git history or prevent older clients and repository readers from accessing text. Do not rely on expiration as access control. Recheck stale version-specific facts and compare expiration metadata before merges. Keep the device clock accurate for UTC deadlines.
+
+Since v0.5.1 the local ledger can also hold a digest of the linked note and its scope. It is never published. For older decisions, the client may read the linked file at its previous revision in the local Git mirror. It does not return historical note text in inbox results. Missing or unverifiable history requires review. A lifetime update still invalidates earlier publication previews.

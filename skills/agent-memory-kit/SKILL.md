@@ -40,11 +40,14 @@ description: "对话式共享记忆助手。用户说帮我管理一下记忆、
 ## 增量审核和时效管理
 
 1. “接着上次审核”“有哪些没处理的”先在已登记的目标目录用 `inbox` 和 `freshness`，分别报告待审候选和需要复核的共享记忆。两个集合可有交集，不把数字相加当去重结果。只要求查看建议时禁止改变决定、触发采集、同步或发布。跨仓库仅在用户授权的来源目录分别查看。没有登记时不要自动登记。
-2. 用户允许将本机候选正文带入对话后，才用 `inbox show delta 0`，每页 20 条。按需传 all 或状态替换 delta。new 为新结论，changed 为证据或关联版本变化，due 为到期，reopened 为重新打开。记录完整 ID 与序号。正文变化产生新 ID，不能照旧序号操作。queued、conflict 分别检查 pending 和 review。covered 是已有覆盖，不代表人工已审。distill 仍仅列可新建仓库记忆的候选。
+2. 用户允许将本机候选正文带入对话后，才用 `inbox show delta 0`，每页 20 条。按需传 all 或状态替换 delta。new 为新结论，changed 为证据、关联正文、归属、可见性变化或旧版本无法核实，due 为到期，reopened 为重新打开。记录完整 ID 与序号。正文变化产生新 ID，不能照旧序号操作。queued、conflict 分别检查 pending 和 review。covered 是已有覆盖，不代表人工已审。distill 仍仅列可新建仓库记忆的候选。
 3. “跳过”用 `inbox preview skipped ID...`，“暂缓到某天”用 `inbox preview deferred ID... --until YYYY-MM-DD`，“重新审核”用 `inbox preview reopen ID...`。暂缓日期不明先确认。不删除候选。审核决定只在本机有效。查询不会标为已读。旧手工决定只根据可核对的清单补标，不能自行猜测。
 4. 本机提炼经 distill 入队并成功发布才自动记为 accepted。跨层新增或合入原记忆，先取得授权完成发布并用 browse 核对正文和修订，再按来源使用 `inbox preview accepted ID... --memory MID` 或 `inbox preview merged ID... --memory MID` 关联。只能指向可见、已同步、未到期且没有冲突或待发修改的目标。关联不改变共享记忆。不可见时说明原因，不扩大权限。同批选择 1–100 个不同候选，先收齐 ID，应用后从偏移 0 复查。
 5. `freshness show` 返回可见待复核项，`freshness show all` 包括未分类旧记录。状态 legacy 无新增限制。长期规则 rule 和版本实现 implementation 到期仍可查，先复核再引用。历史故障 incident 始终排除默认搜索，临时决策 temporary 到期后退出默认搜索。仅在管理视图 browse、history 中把历史或已过期内容作为背景，不自动停用或删除。用户要改时效用 `freshness preview MID KIND DATE`，DATE 为未来 UTC 日期，只有 rule 可用 never。展示当前文字、范围、版本、到期影响。它直接发布一条修订，不发送其他草稿。普通编辑不延长时效，续期须单独确认。旧设备不执行时效过滤。
 6. inbox 和 freshness 都要核对预览和影响，明确用户同意后把 preview 改成 apply 并追加 `--confirm HASH`。确认值只校验输入，不能代替授权。过期或有变化时重做预览。只读设备仅预览。不要手工编辑台账或 Git 头部。
+
+7. v0.5.1 起，单纯更换时效类别或调整日期不自动重审。目标正常时保留采纳或合并，已到期、过期或异常仍提示 due。续期后先复查 inbox 和 freshness，不要批量重标。正文和来源同时变化时仍需复核。memoryRevision 是当前版本，不能单凭版本号断言正文有变化。
+8. v0.5.0 的已有决定直接沿用。旧记录在版本变化时用本地历史比对，历史缺失时按待审处理。不要为了消除提示下载历史、修改原台账或自动确认。时效调整仍会发布新修订，先前预览必须重新生成。
 
 ## 提炼项目经验
 

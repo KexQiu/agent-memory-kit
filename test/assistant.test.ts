@@ -663,3 +663,151 @@ test('过期项从检索排除，体检仍提示，旧库条目与到期条目�
   assert.throws(() => a('batch', 'preview', 'merge', id, another), /时效/)
   assert.equal(head(), before)
 })
+
+test('只改时效不重审采纳或合并，预览仍须更新，编辑后续期不会抹去正文变化', (t) => {
+  const { a, b, h, head } = fixture(t)
+  a('candidate', '每日开馆前必须核对两个检票口的排班信息。')
+  a('candidate', '夜间开放前必须确认每个检票口都有人值班。')
+  const ids = a('inbox', 'show').items.map((m) => m.id)
+  const note = a('add', 'business', '每次开放前，核对检票口 A 的排班。')
+  a('flush')
+  confirmReview(a, 'inbox', 'accepted', ids[0], '--memory', note)
+  confirmReview(a, 'inbox', 'merged', ids[1], '--memory', note)
+  const stale = a('inbox', 'preview', 'skipped', ...ids)
+  const file = h + '/Library/Application Support/AgentMemoryKit/state.json'
+  const ledger = () =>
+    JSON.parse(fs.readFileSync(file, 'utf8')).candidateReviews
+  const before = ledger()
+  b('pull')
+  confirmReview(b, 'freshness', note, 'implementation', afterDays(30))
+  confirmReview(b, 'freshness', note, 'rule', 'never')
+  a('pull')
+  const sha = head()
+  const snapshot = fs.readFileSync(file, 'utf8')
+  assert.equal(a('inbox').actionable, 0)
+  assert.equal(a('inbox').byStatus.accepted, 1)
+  assert.equal(a('inbox').byStatus.merged, 1)
+  assert(a('inbox', 'show', 'all').items.every((v) => v.memoryRevision === 3))
+  assert.equal(a('distill').available, 0)
+  assert.deepEqual(ledger(), before)
+  assert.equal(fs.readFileSync(file, 'utf8'), snapshot)
+  assert.equal(head(), sha)
+  assert.throws(
+    () => a('inbox', 'apply', 'skipped', ...ids, '--confirm', stale.confirm),
+    /失效/,
+  )
+  // 去重会忽略大小写和标点，审核仍需检查原文是否变化。
+  b('edit', note, '每次开放前，核对检票口 a 的排班。')
+  b('flush')
+  confirmReview(b, 'freshness', note, 'temporary', afterDays(3))
+  a('pull')
+  assert.equal(a('inbox').byStatus.changed, 2)
+  confirmReview(a, 'inbox', 'accepted', ids[0], '--memory', note)
+  assert.deepEqual(
+    a('inbox', 'show').items.map((x) => x.id),
+    [ids[1]],
+  )
+  a('move', note, 'global')
+  a('flush')
+  assert.equal(a('inbox').byStatus.changed, 2)
+})
+
+test('旧台账用本地历史核对多次调期，保持只读，历史缺失或正文变化时不静默放行', (t) => {
+  const { a, b, h, head } = fixture(t)
+  a('candidate', '展馆闭馆之前必须核对所有展厅的清场信息。')
+  a('candidate', '晚间活动结束必须再次核对场地清理情况。')
+  const ids = a('inbox', 'show').items.map((m) => m.id)
+  const id = a('add', 'repo', '闭馆前必须检查 A 区。')
+  a('flush')
+  confirmReview(a, 'inbox', 'accepted', ids[0], '--memory', id)
+  confirmReview(a, 'inbox', 'merged', ids[1], '--memory', id)
+  const dir = h + '/Library/Application Support/AgentMemoryKit'
+  const file = dir + '/state.json'
+  // 模拟从 v0.5.0 直接升级，先前发布与人工合并都没有正文摘要。
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'))
+  for (const decision of Object.values(state.candidateReviews) as any[]) {
+    assert.match(decision.memoryDigest, /^[a-f0-9]{64}$/)
+    delete decision.memoryDigest
+  }
+  fs.writeFileSync(file, JSON.stringify(state))
+  b('pull')
+  confirmReview(b, 'freshness', id, 'incident', afterDays(7))
+  b('add', 'global', '无关的博物馆活动记录。')
+  b('flush')
+  confirmReview(b, 'freshness', id, 'implementation', afterDays(60))
+  a('pull')
+  const sha = head()
+  const saved = fs.readFileSync(file, 'utf8')
+  const view = a('inbox', 'show', 'all')
+  assert.equal(view.actionable, 0)
+  assert.equal(view.byStatus.accepted, 1)
+  assert.equal(view.byStatus.merged, 1)
+  assert(!/memoryDigest|检查 A 区/.test(JSON.stringify(view)))
+  assert.equal(fs.readFileSync(file, 'utf8'), saved)
+  assert.equal(head(), sha)
+  // 旧库历史无法访问时保守返回待审，不能把缺失的历史当成调期。
+  const git = dir + '/mirror/.git'
+  fs.renameSync(git, git + '-offline')
+  try {
+    assert.equal(a('inbox').byStatus.changed, 2)
+  } finally {
+    fs.renameSync(git + '-offline', git)
+  }
+  b('edit', id, '闭馆前必须检查 a 区。')
+  b('flush')
+  confirmReview(b, 'freshness', id, 'rule', 'never')
+  a('pull')
+  assert.equal(a('inbox').byStatus.changed, 2)
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(file, 'utf8')).candidateReviews,
+    state.candidateReviews,
+  )
+})
+
+test('自动采纳只保留本机摘要，过期与异常仍提示到期，续期后保留审核决定', (t) => {
+  const { a, session, h } = fixture(t)
+  const msg = '巡检人员每次闭馆后必须核验展厅的门锁。'
+  a('candidate', msg)
+  const id = a('inbox', 'show').items[0].id
+  const queued = a(
+    'distill',
+    'queue',
+    id,
+    '--confirm',
+    a('distill', 'preview', id).confirm,
+  )
+  a('flush')
+  const dir = h + '/Library/Application Support/AgentMemoryKit'
+  const ledger = JSON.parse(
+    fs.readFileSync(dir + '/state.json', 'utf8'),
+  ).candidateReviews
+  const target = Object.values(ledger)[0] as any
+  assert.match(target.memoryDigest, /^[a-f0-9]{64}$/)
+  assert(!JSON.stringify(ledger).includes(msg))
+  confirmReview(a, 'freshness', queued.id, 'temporary', afterDays(7))
+  assert.equal(a('inbox').byStatus.accepted, 1)
+  const file =
+    dir + '/mirror/memories/projects/shop/repositories/app/' + queued.id + '.md'
+  const raw = fs.readFileSync(file, 'utf8')
+  assert(!raw.includes('memoryDigest') && !raw.includes(target.memoryDigest))
+  const [header, ...body] = raw.split('\n')
+  const meta = JSON.parse(header)
+  for (const kind of [
+    'temporary',
+    'implementation',
+    'rule',
+    'incident',
+    'invalid',
+  ]) {
+    meta.freshness = { kind, checkedOn: afterDays(-1), until: afterDays(0) }
+    fs.writeFileSync(file, [JSON.stringify(meta), ...body].join('\n'))
+    assert.equal(a('inbox').byStatus.due, 1)
+    assert.equal(a('freshness').actionable, 1)
+  }
+  fs.writeFileSync(file, raw)
+  confirmReview(a, 'freshness', queued.id, 'rule', 'never')
+  assert.equal(a('inbox').actionable, 0)
+  session('new-source')
+  a('candidate', msg)
+  assert.equal(a('inbox').byStatus.changed, 1)
+})

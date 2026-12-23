@@ -13,3 +13,5 @@ Keep distillation local by default. Ask before exposing candidate text to a mode
 For development keep tests offline with synthetic homes and fixtures. Do not run integration commands against a real vault. Update tests and documentation alongside behavior changes.
 
 For incremental review start with inbox and freshness counts. Show candidate text only with permission. Review decisions are local. A freshness change publishes one selected revision after confirmation. Never bulk-acknowledge old data on upgrade. Keep incidents and expired notes out of default retrieval.
+
+Preserve existing review decisions for timing-only changes. Recheck due items and content changes separately. Never infer consent from a matching digest or migrate a ledger during inspection.

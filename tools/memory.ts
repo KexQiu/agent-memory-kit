@@ -16,6 +16,29 @@ import {
 } from './base.ts'
 import { timing, recallable } from './freshness.ts'
 import { evidence, reviewKey } from './evidence.ts'
+// v0.5.1 审核依据：去重签名会折叠标点和大小写，不能用来判定原文没变。
+// 只在本机记录已确认的内容和归属摘要。调期产生的新修订不改变该摘要。
+export function reviewDigest(m) {
+  return hash(
+    JSON.stringify([
+      'note-v1',
+      m.id,
+      m.scope,
+      m.project,
+      m.repo,
+      m.key,
+      m.prefix,
+      m.epoch,
+      m.status,
+      m.source,
+      m.origin,
+      m.signature,
+      m.history,
+      m.text.trim(),
+    ]),
+  )
+}
+
 // 上层已覆盖时不再给子层新建副本。其他业务和同级仓库没有继承关系，不能静默丢掉它们的经验。
 function inherited(m, rows, reg) {
   if (m.scope === 'global') return false
@@ -327,6 +350,7 @@ export function flush() {
             evidence: sourceEvidence.fingerprint,
             memory: m.id,
             revision: m.revision,
+            memoryDigest: reviewDigest(m),
           },
         ])
       if (m.revision === 1) accepted.push(m)
