@@ -127,6 +127,10 @@ test('MCP 初始化、只读、越权拒绝、入队、同步、修改和停用'
     result[5].map((m) => m.id),
     [globalId],
   )
+  cli('config', 'set', 'sync.readOnly', 'true')
+  assert.deepEqual(session(true, add, ['memory_flush']), ['error', 'error'])
+  assert.equal(session(false, ['memory_status'])[0].readOnly, true)
+  cli('config', 'unset', 'sync.readOnly')
   cli('pause')
   assert.deepEqual(session(true, add), ['error'])
 })

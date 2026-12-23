@@ -158,6 +158,7 @@ export function git(...args: string[]) {
 }
 export function refresh() {
   check(test || /^[\w-]+\/[\w.-]+$/.test(repo || ''), '请先 init OWNER/REPO')
+  const binding = load('settings.json')
   if (!test)
     check(
       run('gh', [
@@ -166,9 +167,12 @@ export function refresh() {
         'github.com',
         'repos/' + repo,
         '--jq',
-        '.full_name + " " + (.private|tostring)',
+        '.full_name + " " + ((.private and .visibility == "private")|tostring)' +
+          (binding.repositoryId ? ' + " " + (.id|tostring)' : ''),
       ]).trim() ===
-        repo + ' true',
+        repo +
+          ' true' +
+          (binding.repositoryId ? ' ' + binding.repositoryId : ''),
       '仓库非私有或账号不正确，暂停',
     )
   const url = test ? repo : 'https://github.com/' + repo + '.git'
@@ -201,6 +205,15 @@ export function refresh() {
       .some((p) => /(^|\/)\.gitattributes$/i.test(p)),
     '数据仓库不支持自定义 Git 属性',
   )
+  if (binding.vaultId) {
+    const m = JSON.parse(git('show', head + ':.agent-memory-kit.json'))
+    check(
+      m.type === 'agent-memory-kit' &&
+        m.version === 1 &&
+        m.id === binding.vaultId,
+      '远端标识不匹配',
+    )
+  }
   git('read-tree', '--reset', '-u', head)
   git('update-ref', 'HEAD', head)
   state.version = head
@@ -269,8 +282,16 @@ export function discover(info: any) {
 export function commit(changes: Map<string, string>, message: string) {
   const paths = [...changes.keys()]
   if (!paths.length) return
+  // 所有业务写入、登记、标记与配置最终都经过此处，不能通过 MCP 或旧队列绕过只读。
+  check(
+    !load('settings.json').device?.['sync.readOnly'] && !state.pause,
+    '设备只读或暂停',
+  )
   for (const [f, s] of changes) {
-    check(!f.split('/').some((x) => !slug(x)), '路径无效')
+    check(
+      f === '.agent-memory-kit.json' || !f.split('/').some((x) => !slug(x)),
+      '路径无效',
+    )
     write(mirror(f), s)
   }
   git('add', '--', ...paths)

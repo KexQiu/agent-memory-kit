@@ -28,22 +28,26 @@
 
 若不使用 Agent，先按安装文档的第 2 节下载并校验发行包。
 
-1. 用 gh auth login 登录 GitHub。首次使用可创建专用空白私有仓库，已有仓库则跳过创建。仓库必须已有 main 分支和至少一个提交。不要将公开源码仓库当作数据仓库。
+1. 在校验后的源码目录运行测试和发现。新设备会检查账号可见的非归档私有库，已绑定设备只核对原库。GitHub CLI 需支持 gh api --slurp。
 
 ~~~sh
 gh auth status
-owner="$(gh api user --jq .login)"
-vault="$owner/agent-memory-data"
-# 仅首次，确认名称后创建
-gh repo create "$vault" --private --add-readme
-gh repo view "$vault" --json nameWithOwner,visibility,defaultBranchRef
+node --test test/*.test.ts
+node tools/cs.ts vault discover
 ~~~
 
-2. 在解压后的源码目录检查代码并运行测试。确认上一步显示 PRIVATE 和 main，再运行下方命令。第二台 Mac 使用同一个 vault，独立安装。init 固定目标，install 先检查 GitHub 私有状态再写本机入口。
+2. 确认目标后从下面三行中只执行一行。首次创建可自定义个人仓库名。已有私有库需要 main 分支和至少一个提交，保留旧登记和历史。只读接入要在安装之前完成。
 
 ~~~sh
-node --test test/*.test.ts
-node tools/cs.ts init "$vault"
+node tools/cs.ts vault connect OWNER/REPO
+node tools/cs.ts vault connect OWNER/REPO --read-only
+node tools/cs.ts vault create NAME --confirm
+~~~
+
+3. 核对原有队列及目标，确认后安装。若有旧积压且不希望发送，先用 node tools/cs.ts pause。
+
+~~~sh
+node tools/cs.ts status
 node tools/cs.ts install --approve-local
 amk="$HOME/.local/bin/agent-memory-kit"
 "$amk" status
@@ -52,9 +56,9 @@ amk="$HOME/.local/bin/agent-memory-kit"
 
 首次安装且队列为空时运行 ~/.local/bin/agent-memory-kit sync。重装或升级仍用上述命令。若 paused 为 true，先检查待发队列并撤回误录项，确认后用 resume 恢复再 sync。正常卸载且没有积压、手动暂停和历史扫描时，当前版本重装会恢复运行。
 
-安装会写入用户 CLI、~/.agents/skills/agent-memory-kit、默认 ~/.codex 与已存在的 ~/.codex-api 下的 hooks.json，以及登录和每小时运行的用户 LaunchAgent。备份及缓存位于 ~/Library/Application Support/AgentMemoryKit。无需提前启动 Codex。status 的 hooks.declared 表示三个事件已声明。trust 为 unverified 表示工具无法判断客户端授权。新会话中用 /hooks 审查本机声明。未启用 Hook 时仍可直接调用 CLI 或 MCP。若提示正在同步，等登录任务结束后重试。后台任务需要独立访问 GitHub，终端代理变量未必被继承。
+安装会写入用户 CLI、~/.agents/skills/agent-memory-kit、默认 ~/.codex 与已存在的 ~/.codex-api 下的 hooks.json，以及登录时加载的用户 LaunchAgent。备份及缓存位于 ~/Library/Application Support/AgentMemoryKit。无需提前启动 Codex。status 的 hooks.declared 表示三个事件已声明。trust 为 unverified 表示工具无法判断客户端授权。新会话中用 /hooks 审查本机声明。未启用 Hook 时仍可直接调用 CLI 或 MCP。若提示正在同步，等登录任务结束后重试。后台任务需要独立访问 GitHub，终端代理变量未必被继承。
 
-3. 进入目标 Git 仓库根目录。下面是演示数据，执行 approve 会提交登记，flush 会发布本机全部待发记忆。使用者可以替换业务标识和正文。
+4. 进入目标 Git 仓库根目录。下面是演示数据，执行 approve 会提交登记，flush 会发布本机全部待发记忆。使用者可以替换业务标识和正文。
 
 ~~~sh
 "$amk" discover
@@ -65,6 +69,37 @@ amk="$HOME/.local/bin/agent-memory-kit"
 ~~~
 
 第二台 Mac 在同一个业务仓库中运行 sync 和 list 库存。status 的 pending 和 review 应为 0，版本应一致。重名仓库可用 approve shop unique-alias。登记名称使用英文、数字、点、下划线或短横线。
+
+## 记忆库与配置
+
+新库使用稳定的 .agent-memory-kit.json 标识，创建时也尝试写入 GitHub Topic。vault discover 区分已验证标识、旧版目录结构和仅有名称或 Topic 的候选。候选必须核实，不能将普通代码库自动当作数据仓库。分页或权限检查失败时停止建库。create 会再次检查已有绑定和候选。它无法发现当前账号无权访问的仓库，也不能保证两台机器同时用不同名字创建时全局互斥。
+
+旧版 0.1.x 的 settings.json、templates 列表、registry 和 memories 可以直接沿用。init 仍兼容旧脚本。可选的 vault mark --confirm 只在目标库写一个标识文件，不会重建历史。已通过 connect 记录 GitHub 仓库 ID 的设备可在同一库改名后再次 connect 新名称，不接受其他仓库替换绑定。仅支持 github.com 的 main 分支。
+
+~~~sh
+amk="$HOME/.local/bin/agent-memory-kit"
+"$amk" config list
+"$amk" config set sync.intervalMinutes 30
+"$amk" config set sync.readOnly true
+"$amk" config unset sync.intervalMinutes
+~~~
+
+设备选项在本机 settings.json 的 device 中。添加 --global 会立即向私有库 amk-settings.json 提交共享默认值，需要写权限和明确授权。优先级为设备覆盖、共享默认、内置值。用 config unset KEY 移除覆盖，追加 --global 则删除共享默认。config list 展示 shared、device、effective 和实际 collection。未通过校验的键和值会被拒绝。
+
+| 键 | 允许值 | 范围 |
+|---|---|---|
+| sync.intervalMinutes | 1–1440 的整数，默认 60 | 共享或本机 |
+| sync.enabled | true / false，关闭只停止自动同步 | 仅本机 |
+| sync.readOnly | true / false，默认 false | 仅本机 |
+| device.name | 最长 64 字符的本机名称 | 仅本机 |
+| memory.autoCollect | true / false；仍需本机 templates 授权 | 共享或本机 |
+| memory.mode | manual 手动、local 只留本机候选、template 发布固定句子 | 共享或本机 |
+| memory.categories | 逗号分隔 workspace、deployment、requests、completion、worktree，默认全部 | 共享或本机 |
+| sharing.skills / sharing.rules / sharing.agents | true / false，控制是否接收对应配置供本机审核，关闭不删除已安装内容 | 共享或本机 |
+
+launchd 每 60 秒在本地检查是否到期，默认 60 分钟联网一次。手工 sync 立即执行，远端默认值下次拉取后生效。只读模式不发布记忆或配置，不登记、不扫描、不清空已有队列；恢复写权限前检查 pending。只读是应用策略，不能替代 GitHub 权限。关闭自动采集不会撤回已经入队的条目。
+
+例如只在本机整理已登记的 shop-api，先运行 config set memory.mode local，再运行 templates shop-api。若只想共享部署和终态相关的通用句子，配置 config set memory.categories deployment,completion 并明确选择 config set memory.mode template。没有本机名单或开启只读时实际采集模式为 manual。
 
 ## MCP 接入
 

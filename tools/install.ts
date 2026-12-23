@@ -16,6 +16,7 @@ import {
   test,
   date,
 } from './base.ts'
+import { policy } from './policy.ts'
 const label = 'local.agent-memory-kit',
   agent = path.join(home, 'Library/LaunchAgents', label + '.plist')
 const bin = path.join(home, '.local/bin/agent-memory-kit')
@@ -82,6 +83,7 @@ const homes = () =>
     .map((n) => path.join(home, n))
     .filter((p) => fs.existsSync(p))
 export function config(approved = '') {
+  const sharing = policy().effective
   const pending = []
   const targets = [
     ['AGENTS.md', ...homes().map((h) => path.join(h, 'AGENTS.md'))],
@@ -108,6 +110,16 @@ export function config(approved = '') {
       ])
     }
   for (const [id, ...list] of targets) {
+    if (
+      !sharing[
+        id === 'AGENTS.md'
+          ? 'sharing.agents'
+          : id.startsWith('rules/')
+            ? 'sharing.rules'
+            : 'sharing.skills'
+      ]
+    )
+      continue
     const src = mirror(id),
       version = digest(src)
     if (!version) continue
@@ -236,6 +248,7 @@ export function install() {
     hookStatus().declared,
     'Hook 声明不完整，已保留本机修改，请检查 hooks.json',
   )
+  // launchd 每分钟只做本地到期检查，远端和本机更新间隔均不需要在任务内部卸载自身。
   const plist = join('entry', label + '.plist')
   write(
     plist,
@@ -243,18 +256,23 @@ export function install() {
       label +
       '</string><key>ProgramArguments</key><array><string>' +
       xml(bin) +
-      '</string><string>tick</string></array><key>RunAtLoad</key><true/><key>StartInterval</key><integer>3600</integer><key>ProcessType</key><string>Background</string></dict></plist>\n',
+      '</string><string>tick</string><string>--scheduled</string></array><key>RunAtLoad</key><true/><key>StartInterval</key><integer>60</integer><key>ProcessType</key><string>Background</string></dict></plist>\n',
   )
   if (!test) run('plutil', ['-lint', plist])
+  const changed = read(agent) !== read(plist)
   activate(agent, plist, 'launchd', false, false)
   check(read(agent) === read(plist), 'LaunchAgent 冲突')
   if (!test) {
     const domain = 'gui/' + process.getuid()
     try {
       run('launchctl', ['print', domain + '/' + label])
+      if (!changed) return
     } catch {
       run('launchctl', ['bootstrap', domain, agent])
+      return
     }
+    run('launchctl', ['bootout', domain + '/' + label])
+    run('launchctl', ['bootstrap', domain, agent])
   }
 }
 export function uninstall() {

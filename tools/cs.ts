@@ -34,6 +34,8 @@ import {
 import { scan, processJobs, safe } from './history.ts'
 import { matches } from './templates.ts'
 import { hookStatus, config, install, uninstall } from './install.ts'
+import { policy, configure, due } from './policy.ts'
+import { vault } from './vault.ts'
 process.umask(0o077)
 const [op, ...args] = process.argv.slice(2),
   [a, b] = args
@@ -42,7 +44,11 @@ function status() {
   const reg = registry()
   return {
     hooks: hookStatus(),
-    historyEnabled: !!load('settings.json').templates?.length,
+    historyEnabled: policy().collection !== 'manual',
+    collection: policy().collection,
+    readOnly: policy().effective['sync.readOnly'],
+    intervalMinutes: policy().effective['sync.intervalMinutes'],
+    autoSync: policy().effective['sync.enabled'],
     repo,
     version: state.version,
     lastCheck: state.checked,
@@ -64,9 +70,11 @@ function status() {
 // 只输出固定提示。任何记忆正文均通过本机检索作为参考资料读取，不拼成高优先级指令。
 function hook() {
   if (state.pause) return
+  const ro = load('settings.json').device?.['sync.readOnly']
   const input = JSON.parse(fs.readFileSync(0, 'utf8')),
     sid = input.session_id
-  if (!sid || !slug(sid)) return
+  if (!sid || !slug(sid) || (ro && input.hook_event_name !== 'SessionStart'))
+    return
   const k = hash(sid),
     ev = input.hook_event_name
   const stop = /(仅限本机|仅本机|不要.{0,6}(记录|共享|同步)|不记录到共享)/.test(
@@ -79,7 +87,7 @@ function hook() {
   if (fs.existsSync(join('blocked', k)) || state.blocked.includes(sid)) return
   if (ev === 'SessionStart' || ev === 'UserPromptSubmit' || ev === 'Stop') {
     if (!input.cwd || !path.isAbsolute(input.cwd)) return
-    save('events/' + k + '.json', { dir: input.cwd, sid })
+    if (!ro) save('events/' + k + '.json', { dir: input.cwd, sid })
     if (ev === 'SessionStart') {
       const info = identity(input.cwd)
       const ctx = mapping(info)
@@ -135,7 +143,35 @@ function testTarget(a: string) {
   )
 }
 function main() {
-  const here = identity(process.cwd())
+  if (op === 'vault') {
+    print(vault(args))
+    return
+  }
+  if (op === 'config') {
+    print(configure(args))
+    return
+  }
+  const here = op === 'tick' ? null : identity(process.cwd())
+  const ro = load('settings.json').device?.['sync.readOnly']
+  if (
+    ro &&
+    [
+      'add',
+      'edit',
+      'edit-repo',
+      'move',
+      'forget',
+      'forget-repo',
+      'restore',
+      'approve',
+      'revoke',
+      'flush',
+      'candidate',
+      'scan',
+    ].includes(op)
+  )
+    throw Error('设备为只读，允许拉取，不允许写入')
+  if (op === 'tick' && a === '--scheduled' && (state.pause || !due())) return
   // 首次待发使用 forget 时直接撤回，禁止误生成一条会上传正文的停用记录。
   if (
     (op === 'forget' || op === 'forget-repo') &&
@@ -389,16 +425,19 @@ function main() {
     case 'tick':
     case 'sync':
       if (state.pause) return
+      if (op === 'tick' && a === '--scheduled') state.lastScheduled = date()
       events()
       refresh()
       config()
-      if (load('settings.json').templates?.length) {
-        scan()
-        matches(true)
+      const collection = policy().collection
+      if (!ro) {
+        if (collection !== 'manual') scan(load('settings.json').templates)
+        if (collection === 'template') matches(true)
+        processJobs()
+        if (state.pending.length) flush()
       }
-      processJobs()
-      flush()
       state.success = date()
+      state.lastScheduled = state.success
       delete state.error
       if (op === 'sync') print(status())
       return
@@ -415,10 +454,12 @@ function main() {
 try {
   if (!op || ['help', '--help', '-h'].includes(op))
     console.log(
-      'agent-memory-kit 0.1.1\ninit OWNER/REPO | install --approve-local | status | pending | cancel ID | discover | approve GROUP [ALIAS] | deny | revoke | list [QUERY] | add global|business|repo TEXT | edit ID TEXT | move ID SCOPE | forget ID | restore ID | sync | pull | flush | review | scan | candidate TEXT | local [QUERY] | templates [REPO...|--off] | diff KEY | enable KEY | pause | resume | uninstall',
+      'agent-memory-kit 0.2.0\nvault discover | vault connect OWNER/REPO [--read-only] | vault create NAME --confirm | vault mark --confirm | config list | config set KEY VALUE [--global] | config unset KEY [--global] | init OWNER/REPO | install --approve-local | status | pending | cancel ID | discover | approve GROUP [ALIAS] | deny | revoke | list [QUERY] | add global|business|repo TEXT | edit ID TEXT | move ID SCOPE | forget ID | restore ID | sync | pull | flush | review | scan | candidate TEXT | local [QUERY] | templates [REPO...|--off] | diff KEY | enable KEY | pause | resume | uninstall',
     )
   else if (op === 'hook') hook()
-  else if (
+  // 未到期时不争用同步锁，也不重写整份本地队列。持锁后再确认一次。
+  else if (op === 'tick' && a === '--scheduled' && (state.pause || !due())) {
+  } else if (
     op === 'tick' &&
     fs.existsSync(join('lock', 'pid')) &&
     Date.now() - fs.statSync(join('lock', 'pid')).mtimeMs < 60000

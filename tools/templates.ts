@@ -1,6 +1,7 @@
 import { hash, fs, join, load, state, registry, persist } from './base.ts'
 import { allowed, enqueue } from './memory.ts'
 // 固定模板迁移：来源仅参与本地布尔匹配，写出的每一句都必须是固定文本，禁止拼入原文。
+import { policy, categories } from './policy.ts'
 export const templates = [
   {
     pattern: /工作树|工作区|未提交|git status/i,
@@ -29,6 +30,7 @@ export const templates = [
   },
 ]
 export function matches(apply = false) {
+  const selected = policy().effective['memory.categories']
   const r = registry(),
     summary = new Map(),
     settings = load('settings.json')
@@ -41,15 +43,16 @@ export function matches(apply = false) {
       fs.existsSync(join('blocked', hash(j.sid)))
     )
       continue
-    for (const t of templates)
-      if (j.lines.some((s) => t.pattern.test(s))) {
-        const key = [
-          ctx.project,
-          t.scope === 'repo' ? [ctx.repo, ctx.prefix].join('/') : 'shared',
-          t.text,
-        ].join('/')
-        if (!summary.has(key)) summary.set(key, { ctx, t })
-      }
+    for (const [i, t] of templates.entries())
+      if (selected.includes(categories[i]))
+        if (j.lines.some((s) => t.pattern.test(s))) {
+          const key = [
+            ctx.project,
+            t.scope === 'repo' ? [ctx.repo, ctx.prefix].join('/') : 'shared',
+            t.text,
+          ].join('/')
+          if (!summary.has(key)) summary.set(key, { ctx, t })
+        }
   }
   for (const [key, { ctx, t }] of summary)
     if (apply) enqueue(ctx, t.scope, t.text, key, 'template')

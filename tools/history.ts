@@ -56,7 +56,7 @@ function extract(s: string) {
   return lines
 }
 // 每个主目录只读处理原生生成物，按来源与内容去重。仅本机排除标记也适用于迟到的摘要。
-export function scan() {
+export function scan(approved?: string[]) {
   const report = {
     files: 0,
     segments: 0,
@@ -112,6 +112,8 @@ export function scan() {
     }
     if (!cache.has(cwd)) cache.set(cwd, identity(cwd))
     const info = cache.get(cwd)
+    // 定时采集仅把本机允许的项目放进候选队列；显式 scan 延续旧版本地筛选行为。
+    if (approved && (!info || !approved.includes(info.key))) continue
     discover(info)
     const ctx = mapping(info, reg)
     if (!ctx) {

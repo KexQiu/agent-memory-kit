@@ -10,16 +10,19 @@ Optional manual setup follows. Download and verify the release following section
 
 ~~~sh
 node --test test/*.test.ts
-gh repo create OWNER/agent-memory-data --private --add-readme
-gh repo view OWNER/agent-memory-data --json visibility,defaultBranchRef
-node tools/cs.ts init OWNER/agent-memory-data
+node tools/cs.ts vault discover
+# Choose ONE action. Reuse a confirmed vault on subsequent devices.
+# node tools/cs.ts vault connect OWNER/REPO
+# node tools/cs.ts vault connect OWNER/REPO --read-only
+# node tools/cs.ts vault create NAME --confirm
+node tools/cs.ts config list
 node tools/cs.ts install --approve-local
 amk="$HOME/.local/bin/agent-memory-kit"
 "$amk" status
 # For a fresh installation with no queued notes and paused=false, run "$amk" sync.
 ~~~
 
-Skip creation on subsequent Macs. Installation adds a CLI, a user Skill, hooks in the default Codex home (created if missing) and any existing ~/.codex-api and an hourly user LaunchAgent. Review hook trust in each Codex client. Run these commands from the intended project root with a Git origin. Approval publishes the project alias and mapping. Flush publishes all pending notes.
+Skip creation on subsequent Macs. Installation adds a CLI, a user Skill, hooks in the default Codex home (created if missing) and any existing ~/.codex-api and a LaunchAgent checking locally every minute (default sync every 60 minutes). Review hook trust in each Codex client. Run these commands from the intended project root with a Git origin. Approval publishes the project alias and mapping. Flush publishes all pending notes.
 
 ~~~sh
 "$amk" discover
@@ -34,3 +37,6 @@ For MCP stdio launch node with absolute arguments for tools/mcp.ts and your proj
 All vault readers can access all history. Scopes filter retrieval only. Never store secrets. Remote skills, AGENTS.md and rules require version-specific approval. Automatic history scanning is opt-in. Use pause, resume and uninstall for local control. Backups and Git history persist. [MIT](LICENSE).
 
 Reinstall using the same vault. Check hooks.declared and review trust in Codex. Review pending changes locally with pending and withdraw an unsent change with cancel ID before resuming. Git history persists after publication. Check current.remote in discover before approving a project. Writable MCP clients can use memory_pending and memory_cancel within the bound repository.
+
+
+Use config set sync.intervalMinutes 30 for a local override. Add --global on a writable device to publish a shared default. Use config unset KEY to inherit. sync.readOnly and sync.enabled are device-only. A read-only sync never sends queued notes. Review pending before re-enabling writes. Use memory.mode manual, local or template and select memory.categories. Automatic collection requires explicit device-local templates approval. Legacy 0.1.x vaults need no conversion. Optional vault mark --confirm adds discovery metadata. Discovery checks private repository metadata and root entries using gh api --slurp. A failed lookup is not permission to create a new repository.

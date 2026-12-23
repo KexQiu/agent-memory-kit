@@ -93,6 +93,8 @@ function run(...args: string[]) {
     stdio: ['ignore', 'pipe', 'pipe'],
     maxBuffer: 8e6,
   })
+  if (r.status !== 0 && r.stderr.includes('设备为只读'))
+    throw Error('Device is read-only')
   if (r.status !== 0)
     throw Error(
       'Local operation failed. Check project registration, sensitive content, pause state or Git access.',
@@ -124,8 +126,26 @@ function invoke(name: string, args: any) {
     return run('list', args.query || '').slice(0, 50)
   if (name === 'memory_status' || name === 'memory_flush') {
     if (name === 'memory_flush') run('flush')
-    const { version, lastSuccess, paused, pending, review } = run('status')
-    return { version, lastSuccess, paused, pending, review }
+    const {
+      version,
+      lastSuccess,
+      paused,
+      pending,
+      review,
+      readOnly,
+      intervalMinutes,
+      collection,
+    } = run('status')
+    return {
+      version,
+      lastSuccess,
+      paused,
+      pending,
+      review,
+      readOnly,
+      intervalMinutes,
+      collection,
+    }
   }
   const result =
     name === 'memory_add'
@@ -175,7 +195,7 @@ for await (const line of createInterface({
     ok({
       protocolVersion: '2025-06-18',
       capabilities: { tools: {} },
-      serverInfo: { name: 'agent-memory-kit', version: '0.1.1' },
+      serverInfo: { name: 'agent-memory-kit', version: '0.2.0' },
     })
   } else if (req.method === 'ping') ok({})
   else if (!ready) fail(-32600, 'Initialize first')

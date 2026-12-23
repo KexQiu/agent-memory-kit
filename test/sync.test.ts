@@ -153,7 +153,7 @@ test('双副本接入、范围检索、迁移、撤销、分级安装与恢复',
       A.h + '/Library/LaunchAgents/local.agent-memory-kit.plist',
       'utf8',
     ),
-    /3600/,
+    /--scheduled.*StartInterval.*<integer>60<\/integer>/,
   )
   A.cmd('uninstall')
   assert(!fs.existsSync(A.h + '/.codex/AGENTS.md'))
@@ -247,6 +247,18 @@ test('限制类记忆只处理固定模板，Hook 的禁用信号阻止补传，
   fixture('first', '排查故障时需要先核对实际部署情况，内部描述不要外发。')
   fixture('second', '遇到问题需要核对真实请求和响应，保护内部信息。')
   hook('second', '这次不要记录到共享记忆')
+  cmd('config', 'set', 'memory.mode', 'manual')
+  cmd('sync')
+  assert.equal(JSON.parse(cmd('status')).localCandidates, 0)
+  cmd('config', 'set', 'memory.mode', 'local')
+  cmd('sync')
+  assert.equal(JSON.parse(cmd('status')).localCandidates, 1)
+  assert.equal(JSON.parse(cmd('list')).length, 0)
+  cmd('config', 'set', 'memory.mode', 'template')
+  cmd('config', 'set', 'memory.categories', 'requests')
+  cmd('sync')
+  assert.equal(JSON.parse(cmd('list')).length, 0)
+  cmd('config', 'set', 'memory.categories', 'deployment,requests')
   cmd('sync')
   const items = JSON.parse(cmd('list'))
   assert.equal(items.length, 1)
