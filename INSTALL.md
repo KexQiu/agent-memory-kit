@@ -1,4 +1,4 @@
-# Agent Memory Kit 安装指南 · v0.5.1
+# Agent Memory Kit 安装指南 · v0.6.0
 
 **给用户**　把下方这句话发给能联网、能操作本机终端的 Agent 即可。可以从任意目录开始，无需手动下载源码。
 
@@ -8,7 +8,7 @@
 
 ## 1. 先检查环境
 
-记录原工作目录，不在用户的业务仓库写文件。仅支持 macOS，要求 Node.js 24.15+、Git、支持 gh api --slurp 的 GitHub CLI 和可用的 GitHub 账号。若缺少依赖，请先说明并按用户的授权补齐。不要打印凭证。若未登录，请用户通过 gh auth login 完成登录。不要求先启动 Codex。安装会创建默认的 ~/.codex 目录和 Hook 声明。
+记录原工作目录，不在用户的业务仓库写文件。仅支持 macOS，要求 Node.js 24.15+、Git、支持 gh api --slurp 的 GitHub CLI 和可用的 GitHub 账号。若缺少依赖，请先说明并按用户的授权补齐。不要打印凭证。若未登录，请用户通过 gh auth login 完成登录。不要求先启动 Codex。完整模式会创建默认的 ~/.codex 目录和 Hook 声明。通用模式不需要 Codex。
 
 ~~~sh
 uname -s
@@ -19,7 +19,13 @@ gh auth status --hostname github.com
 gh api --hostname github.com user --jq .login
 ~~~
 
-若 ~/.local/bin/agent-memory-kit 已存在，先检查来源、版本和现有目标。同版本、目标正确、status 中 hooks.declared 为 true 且 CLI、Skill 与定时任务齐全时才可跳到验收。遇到旧版本，先核对来源及待发数量，经用户明确同意后用下方步骤原地升级。遇到其他同名工具或本机改动不要覆盖。若用户要求设备只读，务必在安装定时任务之前设为只读。若 ~/Library/Application Support/AgentMemoryKit/settings.json 存在，只核对 repo 字段，保留原有目标。不要读取或发送历史记忆。
+若 ~/.local/bin/agent-memory-kit 已存在，先检查来源、版本和现有目标。同版本、目标正确且 CLI、MCP 启动器与定时任务齐全时，通用模式可跳到验收。完整模式还需检查 status 中 hooks.declared 为 true 且 Skill 齐全。遇到旧版本，先核对来源及待发数量，经用户明确同意后用下方步骤原地升级。遇到其他同名工具或本机改动不要覆盖。若用户要求设备只读，务必在安装定时任务之前设为只读。若 ~/Library/Application Support/AgentMemoryKit/settings.json 存在，只核对 repo 字段，保留原有目标。不要读取或发送历史记忆。
+
+### 先确认模式和升级范围
+
+- 新用户明确选择 codex 完整模式，或 generic 通用模式。已安装时沿用 status.mode，v0.5.1 视为 codex。MCP 客户端可直接连接已有完整安装。设备只读单独设置。通用模式不检查 Codex 文件，不要求 Hook、Skill 或 Codex 登录。
+- 旧版升级前核对同一库的全部写入设备，记录原暂停状态、读写权限、版本与目标。经同意在每个写入端执行原 CLI 的 pause，退出旧 MCP 客户端，确认旧定时任务不再写入。保留原 CLI 和启动器、本机应用数据目录、配置入口、符号链接和安装清单的独立备份。只读终端保留原权限。任何设备状态无法确认时保持停写。不要把真实数据复制到测试环境。
+- 升级使用原绑定。不启用采集、分析或配置，不丢弃待发项。记录到原版本的回退路径。既有共享库无须修改格式，不要创建第二个库。
 
 ## 2. 下载并核验固定发行包
 
@@ -29,14 +35,14 @@ gh api --hostname github.com user --jq .login
 set -eu
 umask 077
 stage="$(mktemp -d /private/tmp/amk-install.XXXXXXXX)"
-archive="$stage/agent-memory-kit-v0.5.1.zip"
-url='https://github.com/KexQiu/agent-memory-kit/releases/download/v0.5.1/agent-memory-kit-v0.5.1.zip'
-expected='71777f4b6c29019a7bffa153ee93aacda9a1eaacb426c9ecafd541001b00941f'
+archive="$stage/agent-memory-kit-v0.6.0.zip"
+url='https://github.com/KexQiu/agent-memory-kit/releases/download/v0.6.0/agent-memory-kit-v0.6.0.zip'
+expected='57a9651fbe0bf3aab0961377bae7ab118b8d1a466d435756df90980738cdf788'
 /usr/bin/curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 --output "$archive" "$url"
 printf '%s  %s\n' "$expected" "$archive" | /usr/bin/shasum -a 256 -c -
 /usr/bin/unzip -q "$archive" -d "$stage"
 cd "$stage/agent-memory-kit"
-node -e "if (require('./package.json').version !== '0.5.1') process.exit(1)"
+node -e "if (require('./package.json').version !== '0.6.0') process.exit(1)"
 pwd
 ~~~
 
@@ -85,48 +91,55 @@ node tools/cs.ts status
 
 只读设备确认 readOnly 为 true 才继续。按用户明确要求设置设备参数，例如 config set sync.intervalMinutes 30。若旧队列有积压，先核对发送意图，必要时在安装之前执行 node tools/cs.ts pause。未经明确要求不得启用 templates、改共享配置、登记工作目录或自行信任 Hook。
 
-向用户说明安装内容并按其授权操作。包括 ~/.local/bin/agent-memory-kit、~/.agents/skills/agent-memory-kit、默认 ~/.codex 和已有 ~/.codex-api 中的 hooks.json，以及本机每分钟检查是否到期的 LaunchAgent。默认每 60 分钟同步一次。备份位于 ~/Library/Application Support/AgentMemoryKit。不要迁移其他设备的凭证和本地状态。
+向用户说明安装内容并按其授权操作。两种模式均安装 ~/.local/bin/agent-memory-kit、~/.local/bin/agent-memory-kit-mcp 和定时任务。完整模式还安装 ~/.agents/skills/agent-memory-kit、默认 ~/.codex 和已有 ~/.codex-api 中的 hooks.json，定时任务每分钟在本机检查是否到期。默认每 60 分钟同步一次。备份位于 ~/Library/Application Support/AgentMemoryKit。不要迁移其他设备的凭证和本地状态。
 
 ~~~sh
 set -eu
-node tools/cs.ts install --approve-local
+# 使用已确认的模式替换 MODE
+node tools/cs.ts install --approve-local --mode MODE
 amk="$HOME/.local/bin/agent-memory-kit"
 "$amk" --help
 "$amk" status
 "$amk" config list
 ~~~
 
+### 4.1 多设备升级核验
+
+核对 CLI 版本、固定 MCP 启动器、原目标、原权限、paused、writerUpgrade、drafts 与 authorized。确认旧待发项没有被自动批准。旧托管链接在确认前保持原状。经用户允许查看本机规则后执行 diff KEY，核实 localBase、proposed、restoringBackup 及实际落点。不要把备份或本机规则复制到共享库。不得沿链接改动快照。所有写入设备都已完成升级且允许恢复后，逐台执行 resume --writers-ready。原本暂停的设备继续暂停。升级失败时全体保持停写，恢复同一设备的备份与旧入口。审核状态只在来源端保留，后续授权同步时自动补扫旧记录。命令无法证明其他设备均已升级，须实际核对。
+
 ## 5. 验收
 
-以下 sync 示例用于首次安装、无积压且获准同步的设备。只读验收或升级保留原状时用 pull 代替 sync，暂停时跳过两者。若暂停或有积压，先报告。仅经授权用 pending 在本机核对待发项，cancel ID 可撤回未发送的变更。确认恢复后才能执行 resume。只读状态下 sync 只拉取，保留队列。未获恢复许可时终止于实际状态，不能报告已完成同步。
+以下 sync 示例用于首次安装、无积压且获准同步的设备。只读验收或升级保留原状时用 pull 代替 sync，暂停时跳过两者。若暂停或有积压，先报告。仅经授权用 pending 在本机核对待发项，cancel ID 可撤回未发送的变更。确认恢复后才能执行 resume，旧版升级按第 4.1 节操作。定时同步只发送已经明确批准的版本。未批准草稿留在来源设备，无需为此暂停整台设备。只读状态下 sync 只拉取，保留队列。未获恢复许可时终止于实际状态，不能报告已完成同步。
 
 ~~~sh
 amk="$HOME/.local/bin/agent-memory-kit"
 "$amk" sync
 "$amk" status
-test -s "$HOME/.agents/skills/agent-memory-kit/SKILL.md"
+test -x "$HOME/.local/bin/agent-memory-kit-mcp"
+# 仅 codex 模式检查 Skill
+# test -s "$HOME/.agents/skills/agent-memory-kit/SKILL.md"
 "$amk" --help | head -n 1
 "$amk" overview
 launchctl print "gui/$(id -u)/local.agent-memory-kit" | grep -E 'last exit|run interval|runs ='
 ~~~
 
-若启动任务正在同步，等它结束后重试。以 --help 首行核实工具版本 0.5.1，status.version 是数据仓库版本。检查目标与读写模式、Skill 文件、hooks.declared、lastSuccess、lastError、pending 和 review。默认空队列应为 0，有旧积压时报告数量。launchctl 的 60 秒表示本地检查间隔，实际同步分钟数以 status.intervalMinutes 为准。configReview 是本机待审项，不要自动启用。
+若启动任务正在同步，等它结束后重试。以 --help 首行核实工具版本 0.6.0，status.version 是数据仓库版本。检查目标与读写模式、lastSuccess、lastError、pending 和 review。仅完整模式检查 Skill 文件和 hooks.declared。默认空队列应为 0，有旧积压时报告数量。launchctl 的 60 秒表示本地检查间隔，实际同步分钟数以 status.intervalMinutes 为准。configReview 是本机待审项，不要自动启用。
 
-回到原工作目录。告诉用户在新 Codex 会话用 /hooks 审核，trust 为 unverified 不能报告已信任。接入项目先用 discover 核对 current.remote 和 match。第二台设备已有 match 时直接用 list 验证读取，不应重新 approve。未登记时经确认才可 approve GROUP。只读设备不登记、不写入。禁止自动生成验收记忆。
+回到原工作目录。仅完整模式告诉用户在新 Codex 会话用 /hooks 审核，trust 为 unverified 不能报告已信任。接入项目先用 discover 核对 current.remote 和 match。第二台设备已有 match 时直接用 list 验证读取，不应重新 approve。未登记时经确认才可 approve GROUP。只读设备不登记、不写入。禁止自动生成验收记忆。
 
 ## 6. 通过对话使用
 
-读取本次安装的 ~/.agents/skills/agent-memory-kit/SKILL.md。回到目标项目，用“帮我管理一下共享记忆”验证只读概览，区分三级有效记忆与本机待发数量。不要为验收触发写入。若当前会话未发现新 Skill，请在新会话明确指定 agent-memory-kit。
+仅在完整模式读取本次安装的 ~/.agents/skills/agent-memory-kit/SKILL.md。回到目标项目，用“帮我管理一下共享记忆”验证只读概览，区分三级有效记忆与本机待发数量。不要为验收触发写入。若当前会话未发现新 Skill，请在新会话明确指定 agent-memory-kit。
 
-向用户介绍“按层级列出库存相关的记忆”“看看第二条的历史”“检查重复，先给我合并方案”。批量操作须展示具体方案，用户确认后直接发布所选记录。普通写入会排队，定时同步可能发送。升级沿用原私有库、项目登记及本机设置，无须重新建库或导入历史。
+向用户介绍“按层级列出库存相关的记忆”“看看第二条的历史”“检查重复，先给我合并方案”。批量操作须展示具体方案，用户确认后直接发布所选记录。普通写入和固定模板只生成草稿。使用 publish preview ID... 预览，用户确认后 publish send ID... --confirm HASH 只发送所选记忆。publish approve 允许稍后发送。升级沿用原私有库、项目登记及本机设置，无须重新建库或导入历史。
 
-v0.5.1 沿用旧库、旧登记、候选和本机审核决定。普通安装不需要修改任何旧记忆。升级不自动提炼、提升层级或合并。不要为验收执行 scan、templates、distill show、dedup apply 或写测试数据。升级时若用户只要求验证读取，使用 pull 和 status，不额外执行会采集和发送的 sync。建议所有写入设备都升级后再整理。
+v0.6.0 沿用旧库、旧登记、候选和本机审核决定。普通安装不需要修改任何旧记忆。升级不自动提炼、提升层级或合并。不要为验收执行 scan、templates、distill show、dedup apply 或写测试数据。升级时若用户只要求验证读取，使用 pull 和 status，不额外执行会采集和发送的 sync。要求所有写入设备先升级再恢复写入。
 
 在已登记的目录，可用 health 只读检查当前范围。用户说“检查整个业务组”或“查整个记忆库”时，分别使用 health --business、health --vault。distill 默认只统计本机建议。候选正文进入对话、提炼入队和跨层级合并都需分别遵循 Skill 的确认流程。
 
-如需 MCP，使用已安装 CLI 脚本所指 runtime 版本目录下的 mcp.ts，见 README.md。临时目录不能作为长期路径。仅经要求才 uninstall，卸载保留本机备份和 Git 历史。
+如需 MCP，使用 ~/.local/bin/agent-memory-kit-mcp 和项目绝对路径，默认只读。初始化后调用 memory_context、memory_read，与同目录 CLI context、read ID 对照。未登记只返回全局摘要。临时目录不能作为长期路径。仅经要求才 uninstall，卸载保留本机备份和 Git 历史。
 
-## 7. v0.5.1 只读验收
+## 7. v0.6.0 只读验收
 
 在已登记的项目用安装后的 CLI 运行下列命令。未登记时跳过 inbox，不要为了验收创建项目。暂停设备只运行 overview，跳过 inbox 和 freshness，明确报告尚未验收的项目。没有历史记录时计数可以为零。
 
@@ -142,3 +155,12 @@ amk="$HOME/.local/bin/agent-memory-kit"
 审核决定保存在本机，旧手工合并、提升层级或跳过的决定需要用户核对后补标。新版沿用既有本机队列，安装旧版本时遗留的待发项不会自动变成已采纳。时效元数据跟随记忆同步，v0.4.x 客户端能读正文但不执行新时效规则，旧版编辑还会有丢失元数据的风险。不要升级其他设备或更改共享库来完成验收。
 
 从 v0.5.0 升级后，单纯调整时效导致的 changed 可能自动消失。保留原决定和旧库结构，不需要重新补标。核对统计时分别看本机待审、记忆到期和设备积压。真实到期、正文变化、旧修订无法核实时仍会提示。仅为验收不要更改时效、重新关联、扫描历史或写入样例。v0.5.0 的其他设备仍可能显示旧提示，不主动升级其他设备。
+
+
+## 8. 用户另行授权后使用
+
+- 需要审核配置时，先核对本机 discovery.personal、discovery.project 和 templates 授权范围。检查 share scan、share show、share preview ID 的来源和完整影响。个人 AGENTS.md 只发送已选约定，命令文件和脚本包须逐文件复核。命令细节见 README。项目规则只提炼成记忆候选。
+- 接收端用 pull、status 和 diff KEY 检查每个目标。用户批准后 enable KEY。AGENTS.md 仅修改托管区块。只允许清单匹配的已信任纯文档无冲突自动更新。无清单、手改、命令规则和脚本包逐版本确认。确认版本已变时重新核对。同名冲突保留本机文件。
+- 后台智能分析默认关闭，安装或升级不自动开启。仅完整模式支持。用户明确同意使用 ChatGPT 订阅用量且授权向模型发送筛选后的短文本后，先核对 `codex --version`、`codex login status` 和 [安全条件](SECURITY.md)。仅支持 macOS 沙盒和用户独占的文件登录，已验证 CLI 0.163.0。无需 API Key 或配套代理服务。不要读取或复制凭据，不切换计费方式。
+- 分别确认来源授权，详见 [使用指南](README.md)。启用用 `config set analysis.enabled true`。运行 `analyze` 后查看 `status` 的 analysis 字段，再经同意查看建议。未登录、仅钥匙串登录或隔离失败时保留手工审核。默认每日最多四批，额度不足当天暂停。模型调用不会自动发布。用 `config set analysis.enabled false` 停用。请分别报告手动分析、真实定时任务和 Hook 的验证结果。
+- 升级后旧手工决定和时效继续沿用。inbox all-kinds 汇总当前记忆候选和本机配置草稿。只检查数量时不要打开正文。候选发布和接收启用分别报告。

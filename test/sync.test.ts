@@ -95,8 +95,8 @@ test('双副本接入、范围检索、迁移、撤销、分级安装与恢复',
   A.cmd('add', 'repo', 'UI specific')
   A.cmd('add', 'business', 'common rule')
   B.cmd('add', 'global', '中文')
-  B.cmd('flush')
-  A.cmd('flush')
+  confirmAll(B.cmd)
+  confirmAll(A.cmd)
   B.cmd('pull')
   assert.equal(B.list().length, 3)
   assert.equal(B.list('server').length, 2)
@@ -106,22 +106,22 @@ test('双副本接入、范围检索、迁移、撤销、分级安装与恢复',
   B.cmd('pause')
   B.cmd('cancel', id)
   B.cmd('resume')
-  B.cmd('flush')
+  confirmAll(B.cmd)
   assert.equal(B.list().find((x) => x.id === id).text, 'UI specific')
   B.cmd('edit', id, 'outdated')
   A.cmd('edit', id, 'manual')
-  A.cmd('flush')
-  B.cmd('flush')
+  confirmAll(A.cmd)
+  confirmAll(B.cmd)
   assert.equal(B.list().find((x) => x.id === id).text, 'manual')
   assert.equal(JSON.parse(B.cmd('status')).review, 1)
   A.cmd('move', id, 'business')
-  A.cmd('flush')
+  confirmAll(A.cmd)
   assert.equal(A.list('server').length, 3)
   A.cmd('forget', id)
-  A.cmd('flush')
+  confirmAll(A.cmd)
   assert.equal(A.list('server').length, 2)
   A.cmd('restore', id)
-  A.cmd('flush')
+  confirmAll(A.cmd)
   assert.equal(A.list('server').length, 3)
   const r = A.h + '/.codex/memories/rollout_summaries'
   fs.mkdirSync(r, { recursive: true })
@@ -135,7 +135,7 @@ test('双副本接入、范围检索、迁移、撤销、分级安装与恢复',
   assert.equal(JSON.parse(A.cmd('scan')).queued, 0)
   B.cmd('add', 'repo', 'revoked item')
   A.cmd('revoke')
-  B.cmd('flush')
+  confirmAll(B.cmd)
   assert.equal(B.list().length, 1)
   A.cmd('sync')
   assert.equal(JSON.parse(A.cmd('status')).historyEnabled, false)
@@ -146,7 +146,11 @@ test('双副本接入、范围检索、迁移、撤销、分级安装与恢复',
   ).key
   A.cmd('enable', key)
   assert(fs.existsSync(A.h + '/.agents/skills/agent-memory-kit/SKILL.md'))
-  assert.equal(fs.readFileSync(A.h + '/.codex/AGENTS.md', 'utf8'), 'Test rules')
+  assert.match(
+    fs.readFileSync(A.h + '/.codex/AGENTS.md', 'utf8'),
+    /agent-memory-kit:start -->\nTest rules/,
+  )
+  assert.equal(fs.existsSync(A.h + '/.codex-api/AGENTS.md'), false)
   assert.equal(fs.existsSync(A.h + '/.codex/rules/shared.rules'), false)
   assert.match(
     fs.readFileSync(
@@ -260,6 +264,9 @@ test('限制类记忆只处理固定模板，Hook 的禁用信号阻止补传，
   assert.equal(JSON.parse(cmd('list')).length, 0)
   cmd('config', 'set', 'memory.categories', 'deployment,requests')
   cmd('sync')
+  assert.equal(JSON.parse(cmd('list')).length, 0)
+  assert.equal(JSON.parse(cmd('pending'))[0].approved, false)
+  confirmAll(cmd)
   const items = JSON.parse(cmd('list'))
   assert.equal(items.length, 1)
   assert.equal(items[0].text, '排查线上差异时先核对实际部署版本。')
@@ -267,9 +274,19 @@ test('限制类记忆只处理固定模板，Hook 的禁用信号阻止补传，
   cmd('sync')
   assert.equal(JSON.parse(cmd('status')).version, version)
   cmd('forget', items[0].id)
+  confirmAll(cmd)
   cmd('sync')
   cmd('sync')
   assert.equal(JSON.parse(cmd('list')).length, 0)
   assert.equal(JSON.parse(cmd('status')).historyEnabled, true)
   fs.rmSync(rt, { recursive: true })
 })
+
+// 回归用例显式模拟用户已审核当前清单，生产入口不接受无确认的草稿。
+function confirmAll(call) {
+  const value = (x) => (typeof x === 'string' ? JSON.parse(x) : x)
+  const ids = value(call('pending')).map((m) => m.id)
+  if (!ids.length) return call('flush')
+  const token = value(call('publish', 'preview', ...ids)).confirm
+  return call('publish', 'send', ...ids, '--confirm', token)
+}

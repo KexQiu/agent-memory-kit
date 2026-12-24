@@ -1,5 +1,9 @@
 import {
   hash,
+  load,
+  repo,
+  fs,
+  join,
   slug,
   check,
   state,
@@ -14,6 +18,7 @@ import {
   date,
   randomUUID,
 } from './base.ts'
+import { validTemplate } from './templates.ts'
 import { timing, recallable } from './freshness.ts'
 import { evidence, reviewKey } from './evidence.ts'
 // v0.5.1 审核依据：去重签名会折叠标点和大小写，不能用来判定原文没变。
@@ -227,7 +232,12 @@ export function enqueue(
     return '重复或已停用'
   if (existing)
     check(!state.pending.some((x) => x.id === id), '该记录仍有待发修改')
+  // 新建和编辑只生成草稿。提炼入口已经逐条预览确认，旧队列没有这种授权。
   state.pending.push(m)
+  if (existing) (state.bases ??= {})[id] = hash(JSON.stringify(existing))
+  if (origin === 'distilled') (state.grants ??= {})[id] = grant(m)
+  if (process.env.CODEX_THREAD_ID)
+    (state.threads ??= {})[id] = hash(process.env.CODEX_THREAD_ID)
   persist()
   return id
 }
@@ -257,6 +267,7 @@ export function cancel(
     m && (!newOnly || m.revision === 1),
     '未找到可撤回的待发记录，请确认是否已同步',
   )
+  clearLocal(id)
   state.pending = state.pending.filter((x) => x !== m)
   if (m.origin === 'template')
     (state.cancelledTemplates ??= []).push(m.signature)
@@ -282,7 +293,62 @@ export function change(info: any, action: string, id: string, value: string) {
     action === 'forget' ? 'disabled' : 'active',
   )
 }
-export function flush() {
+function clearLocal(id) {
+  for (const k of ['grants', 'threads', 'bases', 'templateProofs'])
+    if (state[k]) delete state[k][id]
+}
+const grant = (m) =>
+  hash(
+    JSON.stringify([
+      repo,
+      load('settings.json').vaultId,
+      m,
+      state.bases?.[m.id],
+      state.templateProofs?.[m.id],
+    ]),
+  )
+export const approved = (m) => state.grants?.[m.id] === grant(m)
+export function publish(info, args: string[], repoOnly = false) {
+  const [action, ...rest] = args,
+    apply = ['approve', 'send'].includes(action)
+  const ids = apply ? rest.slice(0, -2) : rest
+  check(
+    (apply ? rest.at(-2) === '--confirm' : action === 'preview') &&
+      ids.length &&
+      new Set(ids).size === ids.length,
+    'publish preview|approve|send ID... [--confirm HASH]',
+  )
+  const rows = ids.map((id) => pending(info, repoOnly).find((x) => x.id === id))
+  check(rows.every(Boolean), '指定项不存在或越界')
+  const confirm = hash(JSON.stringify(rows.map(grant)))
+  const items = rows.map(
+    ({ id, scope, project, repo, text, status, revision }) => ({
+      id,
+      scope,
+      project,
+      repo,
+      text,
+      status,
+      revision,
+    }),
+  )
+  if (!apply) return { items, confirm }
+  check(rest.at(-1) === confirm, '预览已变化')
+  for (const m of rows) (state.grants ??= {})[m.id] = grant(m)
+  persist()
+  return action === 'send' ? flush(ids) : { approved: ids }
+}
+export function flush(ids?: string[]) {
+  // 定时任务只能消费本机已确认项。手动发送还必须与这次指定的 ID 取交集。
+  const selected = state.pending.filter(
+    (m) => approved(m) && (!ids || ids.includes(m.id)),
+  )
+  if (ids)
+    check(
+      ids.length === selected.length,
+      '只允许发送已确认的项目，请先 publish preview',
+    )
+  if (!selected.length) return { sent: [], held: [] }
   // 计划要求重连后先刷新许可。即使两个设备改的是不同文件，也可能因远端先更新而被拒绝。
   for (let round = 0; round < 3; round++) {
     refresh()
@@ -293,11 +359,32 @@ export function flush() {
     // 先核验上层，只让确实会进入本次提交的新增项覆盖子层，避免上层冲突时静默丢掉有效草稿。
     const rank = { global: 0, business: 1, repo: 2 }
     const accepted = []
-    const links = []
-    for (const m of [...state.pending].sort(
+    const links = [],
+      sent = []
+    const confirmedLink = (m, v) => {
+      if (v)
+        links.push([
+          reviewKey(v.id),
+          {
+            decision: 'accepted',
+            at: date(),
+            evidence: v.fingerprint,
+            memory: m.id,
+            revision: m.revision,
+            memoryDigest: reviewDigest(m),
+          },
+        ])
+    }
+    for (const m of [...selected].sort(
       (a, b) => rank[a.scope] - rank[b.scope],
     )) {
-      if (!allowed(m, reg) || restricted(m.text)) {
+      const thread = state.threads?.[m.id]
+      if (
+        !allowed(m, reg) ||
+        restricted(m.text) ||
+        (thread && fs.existsSync(join('blocked', thread))) ||
+        (m.origin === 'template' && !validTemplate(m))
+      ) {
         held.push({ ...m, reason: 'scope or content' })
         continue
       }
@@ -307,7 +394,7 @@ export function flush() {
       // 发送与本机采纳共用同一份已复核证据，避免再次扫描后关联到另一份来源。
       const sourceEvidence =
         m.origin === 'distilled'
-          ? evidence(m).find(
+          ? evidence(m, true).find(
               (v) =>
                 v.proof === m.localProof &&
                 hash('distill:' + v.id) === m.source,
@@ -321,10 +408,13 @@ export function flush() {
       if (
         old &&
         old.revision === m.revision &&
-        old.signature === m.signature &&
-        old.status === m.status
-      )
+        reviewDigest(old) === reviewDigest(m) &&
+        old.updatedAt === m.updatedAt
+      ) {
+        confirmedLink(m, sourceEvidence)
+        sent.push(m.id)
         continue
+      }
       if (
         m.revision === 1 &&
         active.some(
@@ -335,24 +425,15 @@ export function flush() {
         continue
       if (
         (old?.revision || 0) + 1 !== m.revision ||
+        (old && state.bases?.[m.id] !== hash(JSON.stringify(old))) ||
         old?.signature !== m.base ||
         old?.file !== m.previous
       ) {
         held.push({ ...m, reason: 'conflict' })
         continue
       }
-      if (sourceEvidence)
-        links.push([
-          reviewKey(sourceEvidence.id),
-          {
-            decision: 'accepted',
-            at: date(),
-            evidence: sourceEvidence.fingerprint,
-            memory: m.id,
-            revision: m.revision,
-            memoryDigest: reviewDigest(m),
-          },
-        ])
+      confirmedLink(m, sourceEvidence)
+      sent.push(m.id)
       if (m.revision === 1) accepted.push(m)
       const d =
         m.scope === 'global'
@@ -387,15 +468,24 @@ export function flush() {
           Object.fromEntries(links),
         )
       state.review.push(...held)
-      state.pending = []
+      state.pending = state.pending.filter((m) => !selected.includes(m))
+      for (const m of selected) clearLocal(m.id)
       persist()
-      break
+      save(
+        'index.json',
+        index().filter((m) => m.status === 'active' && allowed(m)),
+      )
+      return {
+        sent,
+        held: held.map((x) => x.id),
+        covered: selected
+          .filter(
+            (m) => !sent.includes(m.id) && !held.some((x) => x.id === m.id),
+          )
+          .map((m) => m.id),
+      }
     } catch (e) {
       if (round === 2 || !String(e).includes('git ')) throw e
     }
   }
-  save(
-    'index.json',
-    index().filter((m) => m.status === 'active' && allowed(m)),
-  )
 }

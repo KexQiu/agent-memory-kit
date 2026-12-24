@@ -39,7 +39,7 @@ test('MCP 初始化、只读、越权拒绝、入队、同步、修改和停用'
   cli('init', root + '/vault')
   cli('approve', 'example')
   const globalId = JSON.parse(cli('add', 'global', 'Prefer concise replies'))
-  cli('flush')
+  confirmAll(cli)
   function session(write: boolean, ...calls: any[]) {
     const input =
       [
@@ -71,7 +71,7 @@ test('MCP 初始化、只读、越权拒绝、入队、同步、修改和停用'
       .split('\n')
       .map((l) => JSON.parse(l).result)
     assert.equal(out[0].protocolVersion, '2025-06-18')
-    assert.equal(out[1].tools.length, write ? 11 : 5)
+    assert.equal(out[1].tools.length, write ? 14 : 7)
     return out
       .slice(2)
       .map((x) => (x.isError ? 'error' : JSON.parse(x.content[0].text)))
@@ -110,8 +110,21 @@ test('MCP 初始化、只读、越权拒绝、入队、同步、修改和停用'
   assert.equal(bad, 'error')
   assert.equal(denied, 'error')
   assert.equal(st.pending, 1)
-  assert.equal(done.pending, 0)
-  assert.equal(hits[0].id, added.id)
+  assert.equal(done, 'error')
+  assert.equal(hits.length, 0)
+  const send = (id) => {
+    const { confirm } = session(true, ['memory_preview', { id }])[0]
+    return session(true, ['memory_flush', { id, confirm }])[0]
+  }
+  const hidden = JSON.parse(cli('add', 'global', 'Another pending global'))
+  assert.equal(session(true, ['memory_preview', { id: hidden }])[0], 'error')
+  assert.deepEqual(send(added.id).sent, [added.id])
+  assert.deepEqual(
+    JSON.parse(cli('pending')).map((x) => x.id),
+    [hidden],
+  )
+  cli('cancel', hidden)
+  assert.equal(session(true, ['memory_read', { id: added.id }])[0].id, added.id)
   const id = added.id
   const [overview, health, history] = session(
     false,
@@ -122,18 +135,16 @@ test('MCP 初始化、只读、越权拒绝、入队、同步、修改和停用'
   assert.equal(overview.counts.repo, 1)
   assert.equal(health.compared, 2)
   assert.equal(history.revisions[0].id, id)
-  const result = session(
-    true,
-    ['memory_edit', { id, text: 'Use local fixtures' }],
-    ['memory_flush'],
-    ['memory_search', { query: 'fixtures' }],
-    ['memory_forget', { id }],
-    ['memory_flush'],
-    ['memory_search'],
+  session(true, ['memory_edit', { id, text: 'Use local fixtures' }])
+  send(id)
+  assert.equal(
+    session(false, ['memory_search', { query: 'fixtures' }])[0][0].text,
+    'Use local fixtures',
   )
-  assert.equal(result[2][0].text, 'Use local fixtures')
+  session(true, ['memory_forget', { id }])
+  send(id)
   assert.deepEqual(
-    result[5].map((m) => m.id),
+    session(false, ['memory_search'])[0].map((m) => m.id),
     [globalId],
   )
   cli('config', 'set', 'sync.readOnly', 'true')
@@ -167,3 +178,12 @@ test('拒绝公开目标，拒绝未授权的自动历史扫描', (t) => {
   )
   assert.equal(JSON.parse(cli('status')).historyEnabled, false)
 })
+
+// 回归用例显式模拟用户已审核当前清单，生产入口不接受无确认的草稿。
+function confirmAll(call) {
+  const value = (x) => (typeof x === 'string' ? JSON.parse(x) : x)
+  const ids = value(call('pending')).map((m) => m.id)
+  if (!ids.length) return call('flush')
+  const token = value(call('publish', 'preview', ...ids)).confirm
+  return call('publish', 'send', ...ids, '--confirm', token)
+}

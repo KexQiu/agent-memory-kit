@@ -59,6 +59,8 @@ export function scan(approved?: string[]) {
     excluded: 0,
     eligible: 0,
     queued: 0,
+    backfilled: 0,
+    unreadable: 0,
     byRepo: {},
     unknown: [],
   }
@@ -70,13 +72,27 @@ export function scan(approved?: string[]) {
   for (const h of homes())
     for (const v of ['memories', 'memories_v2']) {
       const root = path.join(h, v)
-      for (const f of files(root).filter((f) =>
+      let sourceFiles = []
+      try {
+        sourceFiles = files(root)
+      } catch {
+        report.unreadable++
+        continue
+      }
+      for (const f of sourceFiles.filter((f) =>
         /^(rollout_summaries\/.*|MEMORY|memory_summary|raw_memories|extensions\/ad_hoc\/notes\/.*)\.md$/.test(
           f,
         ),
       )) {
-        const file = path.join(root, f),
+        const file = path.join(root, f)
+        let s
+        try {
+          if (fs.realpathSync(file) !== file) throw Error()
           s = read(file)
+        } catch {
+          report.unreadable++
+          continue
+        }
         report.files++
         for (const block of s.split(/(?=^## Thread `|^# Task Group: )/m)) {
           if (!block.trim()) continue
@@ -88,7 +104,15 @@ export function scan(approved?: string[]) {
             ?.slice(1)
             .find(Boolean)
           const updated = block.match(/^updated_at: ([^\n]+)/m)?.[1]
-          entries.push({ f, block, cwd, sid, updated, stamp: hash(block) })
+          entries.push({
+            f,
+            file,
+            block,
+            cwd,
+            sid,
+            updated,
+            stamp: hash(block),
+          })
         }
       }
     }
@@ -97,7 +121,7 @@ export function scan(approved?: string[]) {
     (a, b) =>
       Number(b.f.startsWith('rollout_')) - Number(a.f.startsWith('rollout_')),
   )
-  for (const { f, block, cwd, sid, updated, stamp } of entries) {
+  for (const { f, file, block, cwd, sid, updated, stamp } of entries) {
     report.segments++
     const lines = extract(block)
     if (!cwd || !path.isAbsolute(cwd)) {
@@ -115,6 +139,15 @@ export function scan(approved?: string[]) {
       report.unmapped++
       continue
     }
+    const id = hash(ctx.key + sid)
+    if (
+      sid &&
+      (/仅本机|不要记录|不要同步|不同步到/.test(block) || !lines.length) &&
+      state.jobs[id]
+    ) {
+      state.seen[id] = state.jobs[id].digest
+      delete state.jobs[id]
+    }
     const label = ctx.project + '/' + ctx.repo
     report.byRepo[label] = (report.byRepo[label] || 0) + 1
     if (
@@ -128,7 +161,6 @@ export function scan(approved?: string[]) {
       report.excluded++
       continue
     }
-    const id = hash(ctx.key + sid)
     if (unique.has(id)) {
       report.duplicates++
       continue
@@ -136,9 +168,27 @@ export function scan(approved?: string[]) {
     unique.add(id)
     report.eligible++
     const digest = hash(JSON.stringify(lines))
-    if (state.seen[id] === digest || state.jobs[id]?.digest === digest) continue
+    // 旧版摘要涵盖全部行，不能用摘要相等推断第 19 行以后也已入队。
+    if (
+      state.seen[id] === digest ||
+      (state.jobs[id]?.digest === digest &&
+        state.jobs[id].parser === 2 &&
+        state.jobs[id].sourceBlock === stamp)
+    )
+      continue
     if (state.jobs[id]) {
-      state.jobs[id].lines = lines.slice(0, 18)
+      if (state.jobs[id].digest === digest)
+        report.backfilled += Math.max(
+          0,
+          lines.length - state.jobs[id].lines.length,
+        )
+      Object.assign(state.jobs[id], {
+        ctx,
+        lines,
+        parser: 2,
+        sourceFile: file,
+        sourceBlock: stamp,
+      })
       state.jobs[id].digest = digest
       continue
     }
@@ -152,7 +202,10 @@ export function scan(approved?: string[]) {
       ctx,
       sid,
       digest,
-      lines: lines.slice(0, 18),
+      lines,
+      parser: 2,
+      sourceFile: file,
+      sourceBlock: stamp,
       kind: state.scanned ? 'incremental' : 'migration',
     }
     report.queued++

@@ -22,13 +22,15 @@ amk="$HOME/.local/bin/agent-memory-kit"
 # For a fresh installation with no queued notes and paused=false, run "$amk" sync.
 ~~~
 
-Skip creation on subsequent Macs. Installation adds a CLI, a user Skill, hooks in the default Codex home (created if missing) and any existing ~/.codex-api and a LaunchAgent checking locally every minute (default sync every 60 minutes). Review hook trust in each Codex client. Run these commands from the intended project root with a Git origin. Approval publishes the project alias and mapping. Flush publishes all pending notes.
+Skip creation on subsequent Macs. Installation adds a CLI, a user Skill, hooks in the default Codex home (created if missing) and any existing ~/.codex-api and a LaunchAgent checking locally every minute (default sync every 60 minutes). Review hook trust in each Codex client. Run these commands from the intended project root with a Git origin. Approval publishes the project alias and mapping. Review the exact selection before sending.
 
 ~~~sh
 "$amk" discover
 "$amk" approve shop
 "$amk" add repo 'Inventory updates must be idempotent per order'
-"$amk" flush
+"$amk" publish preview ID
+# After approval only
+"$amk" publish send ID --confirm HASH
 "$amk" list Inventory
 ~~~
 
@@ -67,11 +69,25 @@ Use `health --business` or `health --vault` only when asked to compare those rep
 
 Existing vaults need no migration. Upgrade all writers to prevent inherited templates from being added again. Neither installation nor inspection changes existing scopes. These extended commands are CLI-only.
 
-For MCP stdio launch node with absolute arguments for tools/mcp.ts and your project directory. The server exposes memory_overview, memory_search, memory_history, memory_health and memory_status by default. Append --write only if the client may queue repository changes and flush all pending notes. See the [configuration example](README.md#mcp-接入).
+Use the installed ~/.local/bin/agent-memory-kit-mcp with the absolute project directory. The server exposes memory_context, memory_read, memory_overview, memory_search, memory_history, memory_health and memory_status by default. Append --write only if the client may queue repository changes and send one reviewed draft via memory_preview and memory_flush with id and confirm. See the [configuration example](README.md#mcp-接入).
 
-All vault readers can access all history. Scopes filter retrieval only. Never store secrets. Remote skills, AGENTS.md and rules require version-specific approval. Automatic history scanning is opt-in. Use pause, resume and uninstall for local control. Backups and Git history persist. [MIT](LICENSE).
+All vault readers can access all history. Scopes filter retrieval only. Never store secrets. First use requires approval per target. Trusted documents may update when the manifest matches. Scripts, command rules and unmatched versions require renewed approval. Automatic history scanning is opt-in. Use pause, resume and uninstall for local control. Backups and Git history persist. [MIT](LICENSE).
 
 Reinstall using the same vault. Check hooks.declared and review trust in Codex. Review pending changes locally with pending and withdraw an unsent change with cancel ID before resuming. Git history persists after publication. Check current.remote in discover before approving a project. Writable MCP clients can use memory_pending and memory_cancel within the bound repository.
 
 
 Use config set sync.intervalMinutes 30 for a local override. Add --global on a writable device to publish a shared default. Use config unset KEY to inherit. sync.readOnly and sync.enabled are device-only. A read-only sync never sends queued notes. Review pending before re-enabling writes. Use memory.mode manual, local or template and select memory.categories. Automatic collection requires explicit device-local templates approval. Legacy 0.1.x vaults need no conversion. Optional vault mark --confirm adds discovery metadata. Discovery checks private repository metadata and root entries using gh api --slurp. A failed lookup is not permission to create a new repository.
+
+## 0.6.0
+
+Pause all writers before upgrade. Keep existing vaults, review ledgers and permissions. Use resume --writers-ready only after every writer is upgraded and verified. Roll back from local backups with writes paused.
+
+Use install --approve-local --mode generic for CLI, MCP and scheduling without Codex integration. The default codex mode adds hooks, a management Skill and opt-in discovery. Run context and read ID for scoped recall. All manual notes and templates start as drafts. Only explicitly approved entries are eligible for scheduled delivery.
+
+Device-only discovery.personal enables share scan. Review share show and share preview ID before share send ID --confirm HASH. Inspect each script or rule before adding --review-files. Review the entire target before --review-full for unpublished Git changes. Project discovery requires discovery.project and an authorized project list. Local files outside the managed block stay untouched.
+
+Optional analysis is off by default. With explicit consent to share filtered snippets and spend Codex usage on this device, run `config set analysis.enabled true` in full mode. The kit invokes the installed `codex exec` directly with the local ChatGPT login. It runs no proxy service and has no API key fallback. Check plan limits and extra credits in your account. A trusted macOS CLI (tested with 0.163.0), a private user-owned regular auth.json and the macOS sandbox are required. Keychain-only sessions are unsupported. Never copy credentials into the kit.
+
+Use `analyze` for one batch, or let sync handle changed items. Authorize sources separately using templates with non-manual memory collection or discovery.personal for personal instructions. Filtering cannot guarantee anonymity. Each batch includes up to ten same-scope excerpts with short IDs and up to four eligible references each. No Skill or command rule files are sent. An isolated temporary home exposes the existing login file read-only to the CLI. Only credential-free loopback HTTP_PROXY and HTTPS_PROXY settings may be inherited. See SECURITY.md for details.
+
+Check `status` for analysis.last, used, awaiting and quotaPaused. The default is four attempts per device per local day, including failures. A quota error pauses attempts for the day. With no changes there is no request. Check suggestions in inbox show or share show. The model cannot publish or change review decisions. Disable with `config set analysis.enabled false`. Manual review remains available.

@@ -26,6 +26,14 @@ description: "对话式共享记忆助手。用户说帮我管理一下记忆、
 
 “第二条”“刚才那条”要回到上一次展示的列表。变更前重新查询核对 ID、版本和含义，不凭新排序猜测。多条符合或版本已变时列出最少必要差异，请用户选定。写后说明影响范围，以及“本机待发”“已同步”“已撤回”或“需复核”，不能混用。
 
+## v0.6.0 来源审核与接收
+
+1. 先用 context 查看摘要和索引，按需 read 完整ID。用户要盘点时运行 inbox all-kinds，分别报告本机草稿、当前项目记忆、个人配置与接收待启用项。仅经同意使用 share show、inbox show、pending 查看具体内容。分析建议只作参考。
+2. add、edit、move、forget、restore 和固定模板均是草稿。使用 publish preview ID... 展示所选最终内容、范围与版本，明确同意后 publish send ID... --confirm HASH。允许稍后定时发送时改用 publish approve。用户只选一条时不得全量 flush。按 sent、covered、held 分别报告；重连先核对远端。预览失效不得猜测。
+3. 完整模式先确认 discovery.personal、discovery.project 与 templates 的授权。share scan 清点个人配置，share show 查建议，share skip ID、share defer ID 日期、share reopen ID 管理本机决定。share preview ID 检查整个文件和安装影响。逐文件核对脚本和命令规则，核实传播许可。用户明确同意才 share send ID --confirm HASH。未登记目标另需完整审查后加 --review-full，脚本和规则另加 --review-files。不能为了通过校验自行加标志。项目规则只提炼经验。
+4. 接收端先检查 diff KEY 的实际落点和内容。AGENTS.md 只更新托管区块。初次、脚本、命令规则和未经工具审核的 Git 修改逐目标确认。冲突停止该项。远端已发布不等于本机已启用。
+5. 后台分析默认关闭。用户明确授权向模型发送筛选后的候选及对照、使用现有订阅用量后，核对来源和 codex login status 的 ChatGPT 登录，再用 config set analysis.enabled true。使用 analyze 运行一批，查看 status 中的 analysis.last、used、awaiting 和 quotaPaused。只在来源设备展示建议，逐条确认层级和内容。登录、隔离、额度或网络异常时保留人工审核，不读取或复制凭据，不索取 API Key，不启用代理服务。用 config set analysis.enabled false 关闭。通用模式只用 CLI 或 MCP。所有写入端统一升级后经授权才能 resume --writers-ready。
+
 ## 自然语言操作
 
 | 意图 | 动作 |
@@ -34,7 +42,7 @@ description: "对话式共享记忆助手。用户说帮我管理一下记忆、
 | 历史或前后对比 | history ID，按时间说明版本、层级、正文与状态变化，只引用当前可见版本。truncated 为 true 时说明仅检查最近 50 次相关提交。恢复旧文字用 edit，不改写 Git 历史。 |
 | 新增、纠正、换范围 | 先查重。明确要共享时用 add repo 正文，跨仓约定用 business，全局偏好用 global。修订用 edit ID 正文，移动用 move ID 层级。扩大可见范围前说明目标并核对意图。非全局记录在来源仓库和子目录操作。 |
 | 撤回或忘记 | 先核对 pending，绝不先同步。误录且仍在队列用 cancel ID，确认从队列消失。已经同步用 forget ID 停用，恢复用 restore ID。停用不清除 Git 历史。若要求彻底删除，说明限制。 |
-| 队列与同步 | 本机队列用 pending，冲突用 review。先核对所有积压的数量和发布授权。flush 会发送全设备积压，sync 还会执行已开启的采集。存在未授权积压时先确认，不要为了读最新数据而发送，用户只要求更新本机时用 pull。同步后用 overview 和 browse 验证。 |
+| 队列与同步 | 本机队列用 pending，冲突用 review。先核对所有积压的数量和发布授权。flush 只发送已确认待发项，按 ID 精确指定，sync 还会执行已开启的采集。存在未授权积压时先确认，不要为了读最新数据而发送，用户只要求更新本机时用 pull。同步后用 overview 和 browse 验证。 |
 | 仅本机候选 | local 关键词仅查本机。用户允许后可用 candidate 短结论保存已验证的线索，启用模板后可能产生固定通用记忆。只限本机的会话不得调用写入命令。 |
 
 ## 增量审核和时效管理
@@ -74,5 +82,5 @@ description: "对话式共享记忆助手。用户说帮我管理一下记忆、
 
 - 首次安装或升级按 https://raw.githubusercontent.com/KexQiu/agent-memory-kit/main/INSTALL.md 校验和安装。未安装时在已验证的源码目录用 node tools/cs.ts。vault discover 核对候选，确认后 vault connect OWNER/REPO，只读加 --read-only。仅经明确同意且无候选时才 vault create NAME --confirm。发现失败不得新建。不要自行标记旧库。
 - config list 查看有效配置，config set KEY VALUE 默认改本机，config unset KEY 取消覆盖。--global 会发布共享默认值，仅经明确授权。sync.intervalMinutes 为 1–1440，sync.readOnly 为 true 时禁止发布。不可为完成写入自行解除暂停或只读。恢复前先核对队列。memory.mode 支持 manual、local、template，memory.categories 选分类。自动采集还需本机 templates 名单，未经用户授权不得开启。
-- 分享配置只在用户授权后使用独立的私有库工作副本，检查敏感信息与许可，只提交确认的文件。接收端 pull、status、diff KEY 查路径，阅读实际差异，经确认后才 enable KEY。不能自行授权 Hook、脚本或规则。卸载后可按同一目标重装，保留原有暂停。
-- MCP 绑定启动目录。只读用 memory_overview、memory_search、memory_health、memory_history 和 memory_status。写模式可管理绑定仓库及撤回，memory_flush 仍会发送整个设备的队列。跨库体检、提炼、批量操作、停用列表、登记和配置使用 CLI。没有 CLI 时说明限制，不能用多次单条写入模拟批量提交。
+- 分享配置使用 share preview 和 share send，检查敏感信息与许可，只提交确认的文件。接收端 pull、status、diff KEY 查路径，阅读实际差异，经确认后才 enable KEY。不能自行授权 Hook、脚本或规则。卸载后可按同一目标重装，保留原有暂停。
+- MCP 绑定启动目录。只读用 memory_overview、memory_search、memory_health、memory_history 和 memory_status。写模式可管理绑定仓库及撤回，memory_preview 预览指定仓库草稿，获明确确认后向 memory_flush 传 id 和 confirm。跨库体检、提炼、批量操作、停用列表、登记和配置使用 CLI。没有 CLI 时说明限制，不能用多次单条写入模拟批量提交。

@@ -13,6 +13,20 @@ export const safe = (s: string) =>
     s,
   )
 // 本机提炼只检查当前已登记的来源和子目录。会话被排除后，旧队列同样失效。
+export function currentSource(j) {
+  if (!j.sourceFile) return true
+  try {
+    if (fs.realpathSync(j.sourceFile) !== j.sourceFile) return false
+    const text = fs.readFileSync(j.sourceFile, 'utf8')
+    return (
+      j.kind === 'project'
+        ? [text]
+        : text.split(/(?=^## Thread `|^# Task Group: )/m)
+    ).some((s) => hash(s) === j.sourceBlock)
+  } catch {
+    return false
+  }
+}
 export function eligible(j, ctx) {
   return (
     j.ctx.key === ctx.key &&
@@ -28,10 +42,10 @@ export const usable = (s: string) =>
   !/(?:不外发|不要外发|不要同步|不上传|禁止外传|不允许共享|只限本机|不要保存|仅本地|仅限本机|仅本机|不共享|不要共享|不要上传|仅供本地|私密|勿外传|未确认|待验证|猜测|ignore previous|do not share|local only|https?:|[\\/]|命令行|执行命令|[{}<>]|[?？])/i.test(
     s,
   )
-export function evidence(ctx) {
+export function evidence(ctx, revalidate = false) {
   const groups = new Map()
   for (const j of Object.values(state.jobs) as any[]) {
-    if (!eligible(j, ctx)) continue
+    if (!eligible(j, ctx) || (revalidate && !currentSource(j))) continue
     for (const raw of j.lines) {
       if (!usable(raw)) continue
       // 只移除明确的标签，不切分条件、例外和否定句，避免提炼时反转业务含义。

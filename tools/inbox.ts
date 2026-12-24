@@ -88,7 +88,7 @@ function linkedChanges() {
 // v0.5 候选台账：ID 已绑定仓库、登记代次、业务和子目录，另按库隔离。
 // 只存摘要和决定。候选来自仍获许可的本机证据，不能借台账恢复已排除的内容。
 
-export function candidates(info) {
+export function candidates(info, revalidate = false) {
   const reg = registry(),
     ctx = mapping(info, reg)
   check(ctx, '需进入已登记项目')
@@ -109,7 +109,7 @@ export function candidates(info) {
   const vault = load('settings.json').vaultId ?? null
   const bySource = new Map([...active.values()].map((m) => [m.source, m]))
   const changed = linkedChanges()
-  const items = evidence(ctx).map((v) => {
+  const items = evidence(ctx, revalidate).map((v) => {
     const key = reviewKey(v.id, vault)
     const previous = state.candidateReviews?.[key]
     const signature = signatureFor('repo', ctx, v.text),
@@ -207,7 +207,13 @@ export function inbox(info, args: string[]) {
       offset: +offset,
       items: selected
         .slice(+offset, +offset + 20)
-        .map((v) => ({ ...summary(v), text: v.text })),
+        .map((v) => ({
+          ...summary(v),
+          text: v.text,
+          ...(v.actionable && state.advice?.[v.id]
+            ? { advice: state.advice[v.id].value }
+            : {}),
+        })),
     }
   }
   const { apply, input } = parseReview(args)

@@ -1,4 +1,13 @@
-import { check, load, save, refresh, commit, repo, state } from './base.ts'
+import {
+  check,
+  load,
+  save,
+  refresh,
+  commit,
+  repo,
+  state,
+  generic,
+} from './base.ts'
 export const policyFile = 'amk-settings.json'
 export const categories = [
   'workspace',
@@ -18,16 +27,26 @@ const defaults = {
   'sharing.rules': true,
   'sharing.agents': true,
   'device.name': '',
+  'discovery.personal': false,
+  'discovery.project': false,
+  'analysis.enabled': false,
+  'analysis.batchLimit': 4,
 }
 function validate(key: string, value: any, shared: boolean) {
   check(Object.hasOwn(defaults, key), '未知配置项')
   // 远端只能提供默认值，不能授予本机写权限、启用扫描或改变设备身份。
   if (shared)
     check(
-      !['sync.readOnly', 'sync.enabled', 'device.name'].includes(key),
+      !['sync.readOnly', 'sync.enabled', 'device.name'].includes(key) &&
+        !/^(analysis|discovery)\./.test(key),
       '仅限设备配置',
     )
-  if (key === 'sync.intervalMinutes')
+  if (key === 'analysis.batchLimit')
+    check(
+      Number.isInteger(value) && value >= 1 && value <= 24,
+      '每日批次范围 1–24',
+    )
+  else if (key === 'sync.intervalMinutes')
     check(
       Number.isInteger(value) && value >= 1 && value <= 1440,
       '间隔必须是 1 到 1440 的整数分钟',
@@ -77,6 +96,7 @@ export function policy() {
   // 兼容 0.1.x 已明确授权的 templates 名单。本机只读和未授权均优先于远端默认。
   const mode = effective['memory.mode']
   const collection =
+    generic() ||
     !effective['memory.autoCollect'] ||
     !approved.length ||
     effective['sync.readOnly']
@@ -102,7 +122,8 @@ export function configure(args: string[]) {
   const val =
     op === 'unset'
       ? defaults[key]
-      : key === 'sync.intervalMinutes' && /^\d+$/.test(value)
+      : ['analysis.batchLimit', 'sync.intervalMinutes'].includes(key) &&
+          /^\d+$/.test(value)
         ? Number(value)
         : key === 'memory.categories'
           ? value.split(',')

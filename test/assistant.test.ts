@@ -87,7 +87,7 @@ test('概览和体检只读，预览后合并，不发送无关队列，批量�
   const second = a('add', 'repo', '购物车提交前必须先校验商品库存和订单编号')
   const globalId = a('add', 'global', 'Use English identifiers')
   a('add', 'business', 'Use standard order numbers')
-  a('flush')
+  confirmAll(a)
   const pending = a('add', 'repo', 'Unrelated draft')
   const sha = head()
   assert.deepEqual(a('overview').counts, { repo: 2, business: 1, global: 1 })
@@ -138,7 +138,7 @@ test('概览和体检只读，预览后合并，不发送无关队列，批量�
   assert.throws(() => a('batch', 'apply', ...cmd, '--confirm', preview.confirm))
   a('restore', second)
   a('cancel', pending)
-  a('flush')
+  confirmAll(a)
   for (const action of ['forget', 'restore']) {
     const args = [action, first, second]
     const p = a('batch', 'preview', ...args)
@@ -156,13 +156,13 @@ test('历史不泄露移动前的私有正文，拒绝陈旧、只读和冲突�
   const { a, b, other, head } = fixture(t)
   const id = a('add', 'repo', 'Private original')
   const id2 = a('add', 'repo', 'Second note')
-  a('flush')
+  confirmAll(a)
   assert.throws(() => other('history', id))
   const args = ['forget', id, id2]
   const token = a('batch', 'preview', ...args).confirm
   b('pull')
   b('edit', id, 'New text')
-  b('flush')
+  confirmAll(b)
   const sha = head()
   assert.throws(() => a('batch', 'apply', ...args, '--confirm', token), /失效/)
   assert.equal(head(), sha)
@@ -181,9 +181,9 @@ test('历史不泄露移动前的私有正文，拒绝陈旧、只读和冲突�
   a('config', 'unset', 'sync.readOnly')
   a('edit', id, 'Public text')
   assert.throws(() => a('batch', 'preview', ...args), /待发/)
-  a('flush')
+  confirmAll(a)
   a('move', id, 'global')
-  a('flush')
+  confirmAll(a)
   assert.equal(a('history', id).revisions.length, 4)
   const view = other('history', id)
   assert.equal(view.revisions.length, 1)
@@ -199,7 +199,7 @@ test('跨业务同文分组、跨层复用、权限和过期保护，合并只�
     y = other('add', 'repo', rule),
     z = remote('add', 'repo', rule)
   const near = other('add', 'repo', rule + '数量')
-  a('flush')
+  confirmAll(a)
   const draft = a('add', 'global', 'An unrelated offline draft')
   const base = head()
   assert.equal(a('health').exact.length, 0)
@@ -231,7 +231,7 @@ test('跨业务同文分组、跨层复用、权限和过期保护，合并只�
   )
   b('config', 'unset', 'sync.readOnly')
   b('add', 'repo', 'Second device made a change')
-  b('flush')
+  confirmAll(b)
   assert.throws(
     () => a('dedup', 'apply', ...ids, '--confirm', p.confirm),
     /失效/,
@@ -301,7 +301,7 @@ test('本机提炼按来源与会话归组，脱敏预览、撤回、重验来�
     '--confirm',
     a('distill', 'preview', ...args).confirm,
   )
-  a('flush')
+  confirmAll(a)
   b('pull')
   assert.equal(b('browse')[0].text, edited)
   assert.equal(a('distill').covered, 1)
@@ -323,7 +323,7 @@ test('本机提炼按来源与会话归组，脱敏预览、撤回、重验来�
       hook_event_name: 'UserPromptSubmit',
     }),
   })
-  a('flush')
+  confirmAll(a)
   assert.equal(head(), version)
   assert.equal(a('status').review, 1)
   assert.equal(a('distill').available, 0)
@@ -334,9 +334,17 @@ test('上层已覆盖时阻止模板再生，离线积压按刷新后的快照�
   a('candidate', '排障前必须先核对实际部署情况和产品版本。')
   a('templates', 'app')
   a('add', 'business', text)
+  const ids = a('pending').map((x) => x.id)
+  a(
+    'publish',
+    'approve',
+    ...ids,
+    '--confirm',
+    a('publish', 'preview', ...ids).confirm,
+  )
   b('pull')
   b('add', 'global', text)
-  b('flush')
+  confirmAll(b)
   const sha = head()
   a('sync')
   a('sync')
@@ -346,9 +354,9 @@ test('上层已覆盖时阻止模板再生，离线积压按刷新后的快照�
   other('approve', 'shop')
   const rule = '修改之前检查当前工作区，保留已有的未提交改动。'
   const id = a('add', 'repo', rule)
-  a('flush')
+  confirmAll(a)
   const parent = other('add', 'business', rule)
-  other('flush')
+  confirmAll(other)
   const plan = a('dedup', 'preview', 'business', id, parent)
   assert(!plan.create)
   assert.equal(plan.keep, parent)
@@ -383,7 +391,7 @@ test('提炼不外发证据，改写后再次命中同文不重复推荐，手�
     '--confirm',
     a('distill', 'preview', ...cmd).confirm,
   )
-  a('flush')
+  confirmAll(a)
   const dir =
     h +
     '/Library/Application Support/AgentMemoryKit/mirror/memories/projects/shop/repositories/app/'
@@ -399,7 +407,7 @@ test('提炼不外发证据，改写后再次命中同文不重复推荐，手�
   const note = '优惠码必须绑定下单时选择的展馆。'
   a('add', 'repo', note)
   a('add', 'business', note)
-  a('flush')
+  confirmAll(a)
   assert.equal(a('browse', 'all', 'all', note).length, 1)
   assert.equal(a('browse', 'business', 'active', note).length, 1)
 })
@@ -407,9 +415,9 @@ test('上层已停用的固定模板不再从仓库自动复活，保留相反�
   const { a, other, head } = fixture(t)
   const rule = '排查接口问题时核对真实请求和响应。'
   const id = a('add', 'global', rule)
-  a('flush')
+  confirmAll(a)
   a('forget', id)
-  a('flush')
+  confirmAll(a)
   a('candidate', '出现接口错误时需要检查真实请求和响应是否匹配。')
   a('templates', 'app')
   const sha = head()
@@ -418,7 +426,7 @@ test('上层已停用的固定模板不再从仓库自动复活，保留相反�
   other('approve', 'shop')
   const x = a('add', 'repo', '支付服务必须接受小于 1.5 的有效费率。')
   const y = other('add', 'repo', '支付服务必须接受小于 15 的有效费率。')
-  a('flush')
+  confirmAll(a)
   const audit = a('health', '--vault')
   assert.equal(audit.exact.length, 0)
   assert(audit.similarCount > 0)
@@ -513,7 +521,7 @@ test('跨层采纳和合并只能关联可见的已发布版本，目标变化�
   assert.throws(() =>
     a('inbox', 'preview', 'accepted', ids[0], '--memory', shared),
   )
-  a('flush')
+  confirmAll(a)
   const base = head()
   assert.throws(() =>
     a('inbox', 'preview', 'merged', ...ids, '--memory', hidden),
@@ -526,13 +534,13 @@ test('跨层采纳和合并只能关联可见的已发布版本，目标变化�
   assert.equal(head(), base)
   b('pull')
   b('edit', shared, '先核对当日订单，再检查馆内的游客。')
-  b('flush')
+  confirmAll(b)
   a('pull')
   assert.equal(a('inbox').byStatus.changed, 2)
   confirmReview(a, 'inbox', 'merged', ...ids, '--memory', shared)
   assert.equal(a('inbox').actionable, 0)
   a('forget', shared)
-  a('flush')
+  confirmAll(a)
   assert.equal(a('inbox').actionable, 2)
   assert(!JSON.stringify(a('inbox', 'show')).includes(shared))
 })
@@ -540,7 +548,7 @@ test('跨层采纳和合并只能关联可见的已发布版本，目标变化�
 test('时效分类只修改指定记忆，跨设备保留，兼容旧数据和显式复核', (t) => {
   const { a, b, other, head } = fixture(t)
   const id = a('add', 'repo', '当日通行手环由现场入口核验。')
-  a('flush')
+  confirmAll(a)
   b('pull')
   assert.equal(b('freshness').byKind.legacy, 1)
   const draft = a('add', 'global', '仅供下次会议核对的排班草稿。')
@@ -568,7 +576,7 @@ test('时效分类只修改指定记忆，跨设备保留，兼容旧数据和�
   a('cancel', draft)
   a('edit', id, '以当日手环为准，核对预约入场时间。')
   assert.throws(() => a('freshness', 'preview', id, 'rule', 'never'))
-  a('flush')
+  confirmAll(a)
   b('pull')
   assert.equal(b('browse')[0].timing.until, args[2])
   const frozen = b('freshness', 'preview', id, 'rule', 'never')
@@ -597,7 +605,7 @@ test('提炼入队后仅在同步成功时采纳，撤回可见，证据增加�
   a('cancel', first.id)
   assert.equal(a('inbox').byStatus.new, 1)
   const q = queue()
-  a('flush')
+  confirmAll(a)
   assert.equal(a('inbox').byStatus.accepted, 1)
   session('later')
   a('candidate', note)
@@ -638,7 +646,7 @@ test('过期项从检索排除，体检仍提示，旧库条目与到期条目�
   const id = a('add', 'repo', text)
   const sibling = other('add', 'repo', text)
   const another = a('add', 'repo', '客流过高时请优先启用备用通道。')
-  a('flush')
+  confirmAll(a)
   const before = head()
   // 只在合成的离线副本中回放已过期状态，跨日期测试不更改系统时钟。
   const file =
@@ -670,7 +678,7 @@ test('只改时效不重审采纳或合并，预览仍须更新，编辑后续�
   a('candidate', '夜间开放前必须确认每个检票口都有人值班。')
   const ids = a('inbox', 'show').items.map((m) => m.id)
   const note = a('add', 'business', '每次开放前，核对检票口 A 的排班。')
-  a('flush')
+  confirmAll(a)
   confirmReview(a, 'inbox', 'accepted', ids[0], '--memory', note)
   confirmReview(a, 'inbox', 'merged', ids[1], '--memory', note)
   const stale = a('inbox', 'preview', 'skipped', ...ids)
@@ -698,7 +706,7 @@ test('只改时效不重审采纳或合并，预览仍须更新，编辑后续�
   )
   // 去重会忽略大小写和标点，审核仍需检查原文是否变化。
   b('edit', note, '每次开放前，核对检票口 a 的排班。')
-  b('flush')
+  confirmAll(b)
   confirmReview(b, 'freshness', note, 'temporary', afterDays(3))
   a('pull')
   assert.equal(a('inbox').byStatus.changed, 2)
@@ -708,7 +716,7 @@ test('只改时效不重审采纳或合并，预览仍须更新，编辑后续�
     [ids[1]],
   )
   a('move', note, 'global')
-  a('flush')
+  confirmAll(a)
   assert.equal(a('inbox').byStatus.changed, 2)
 })
 
@@ -718,7 +726,7 @@ test('旧台账用本地历史核对多次调期，保持只读，历史缺失�
   a('candidate', '晚间活动结束必须再次核对场地清理情况。')
   const ids = a('inbox', 'show').items.map((m) => m.id)
   const id = a('add', 'repo', '闭馆前必须检查 A 区。')
-  a('flush')
+  confirmAll(a)
   confirmReview(a, 'inbox', 'accepted', ids[0], '--memory', id)
   confirmReview(a, 'inbox', 'merged', ids[1], '--memory', id)
   const dir = h + '/Library/Application Support/AgentMemoryKit'
@@ -733,7 +741,7 @@ test('旧台账用本地历史核对多次调期，保持只读，历史缺失�
   b('pull')
   confirmReview(b, 'freshness', id, 'incident', afterDays(7))
   b('add', 'global', '无关的博物馆活动记录。')
-  b('flush')
+  confirmAll(b)
   confirmReview(b, 'freshness', id, 'implementation', afterDays(60))
   a('pull')
   const sha = head()
@@ -754,7 +762,7 @@ test('旧台账用本地历史核对多次调期，保持只读，历史缺失�
     fs.renameSync(git + '-offline', git)
   }
   b('edit', id, '闭馆前必须检查 a 区。')
-  b('flush')
+  confirmAll(b)
   confirmReview(b, 'freshness', id, 'rule', 'never')
   a('pull')
   assert.equal(a('inbox').byStatus.changed, 2)
@@ -776,7 +784,7 @@ test('自动采纳只保留本机摘要，过期与异常仍提示到期，续�
     '--confirm',
     a('distill', 'preview', id).confirm,
   )
-  a('flush')
+  confirmAll(a)
   const dir = h + '/Library/Application Support/AgentMemoryKit'
   const ledger = JSON.parse(
     fs.readFileSync(dir + '/state.json', 'utf8'),
@@ -811,3 +819,12 @@ test('自动采纳只保留本机摘要，过期与异常仍提示到期，续�
   a('candidate', msg)
   assert.equal(a('inbox').byStatus.changed, 1)
 })
+
+// 回归用例显式模拟用户已审核当前清单，生产入口不接受无确认的草稿。
+function confirmAll(call) {
+  const value = (x) => (typeof x === 'string' ? JSON.parse(x) : x)
+  const ids = value(call('pending')).map((m) => m.id)
+  if (!ids.length) return call('flush')
+  const token = value(call('publish', 'preview', ...ids)).confirm
+  return call('publish', 'send', ...ids, '--confirm', token)
+}

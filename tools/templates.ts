@@ -1,6 +1,7 @@
 import { hash, fs, join, load, state, registry, persist } from './base.ts'
 import { allowed, enqueue } from './memory.ts'
 // 固定模板迁移：来源仅参与本地布尔匹配，写出的每一句都必须是固定文本，禁止拼入原文。
+import { currentSource } from './evidence.ts'
 import { policy, categories } from './policy.ts'
 export const templates = [
   {
@@ -51,14 +52,47 @@ export function matches(apply = false) {
             t.scope === 'repo' ? [ctx.repo, ctx.prefix].join('/') : 'shared',
             t.text,
           ].join('/')
-          if (!summary.has(key)) summary.set(key, { ctx, t })
+          if (!summary.has(key)) summary.set(key, { ctx, t, j })
         }
   }
-  for (const [key, { ctx, t }] of summary)
-    if (apply) enqueue(ctx, t.scope, t.text, key, 'template')
+  // 旧模板授权只允许发现，不授予发布。仅记录触发的本机证据。
+  if (apply)
+    for (const [key, { ctx, t, j }] of summary) {
+      const id = enqueue(ctx, t.scope, t.text, key, 'template')
+      if (/^[a-f0-9]{24}$/.test(id))
+        (state.templateProofs ??= {})[id] = [j.sid, j.digest]
+    }
   if (apply) {
     state.templateCount = summary.size
     persist()
   }
   return [...summary.keys()]
+}
+
+export function validTemplate(m) {
+  const proof = state.templateProofs?.[m.id]
+  if (
+    !proof ||
+    policy().collection !== 'template' ||
+    !load('settings.json').templates?.includes(m.key)
+  )
+    return false
+  const [sid, digest] = proof
+  const i = templates.findIndex((t) => t.text === m.text && t.scope === m.scope)
+  return (
+    i >= 0 &&
+    policy().effective['memory.categories'].includes(categories[i]) &&
+    !state.blocked.includes(sid) &&
+    !fs.existsSync(join('blocked', hash(sid))) &&
+    Object.values(state.jobs).some(
+      (j: any) =>
+        j.sid === sid &&
+        currentSource(j) &&
+        j.digest === digest &&
+        j.ctx.key === m.key &&
+        j.ctx.epoch === m.epoch &&
+        j.ctx.prefix === m.prefix &&
+        j.lines.some((s) => templates[i].pattern.test(s)),
+    )
+  )
 }

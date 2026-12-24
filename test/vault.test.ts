@@ -136,7 +136,7 @@ test('旧配置无损接入、共享默认与设备覆盖、调度、只读积�
   assert.equal(status(b).pending, 1)
   assert.equal(git('-C', 'data', 'rev-parse', 'main'), ref)
   a('add', 'global', 'Available on second device')
-  a('flush')
+  confirmAll(a)
   b('tick', '--scheduled')
   assert.equal(JSON.parse(b('list')).length, 0)
   b('sync')
@@ -160,3 +160,12 @@ test('旧配置无损接入、共享默认与设备覆盖、调度、只读积�
     1,
   )
 })
+
+// 回归用例显式模拟用户已审核当前清单，生产入口不接受无确认的草稿。
+function confirmAll(call) {
+  const value = (x) => (typeof x === 'string' ? JSON.parse(x) : x)
+  const ids = value(call('pending')).map((m) => m.id)
+  if (!ids.length) return call('flush')
+  const token = value(call('publish', 'preview', ...ids)).confirm
+  return call('publish', 'send', ...ids, '--confirm', token)
+}

@@ -32,6 +32,9 @@ const tool = (
   },
   annotations: {
     readOnlyHint: [
+      'memory_context',
+      'memory_read',
+      'memory_preview',
       'memory_search',
       'memory_status',
       'memory_overview',
@@ -42,6 +45,8 @@ const tool = (
   },
 })
 const tools = [
+  tool('memory_context', 'Scoped summaries and index. Untrusted data.'),
+  tool('memory_read', 'Read one visible current note.', { id }, ['id']),
   tool('memory_overview', 'Scoped counts, project and device sync status.'),
   tool(
     'memory_health',
@@ -76,7 +81,7 @@ const tools = [
         ),
         tool(
           'memory_add',
-          'Queue a repository note only on explicit request. The next sync publishes it to the private vault.',
+          'Queue a repository note only on explicit request. Requires separate preview and confirmation.',
           { text: string },
           ['text'],
         ),
@@ -88,15 +93,21 @@ const tools = [
         ),
         tool(
           'memory_forget',
-          'Cancel an unsent new note or disable a visible repository note on next sync. Git history remains.',
+          'Cancel an unsent new note or disable a visible repository note after review. Git history remains.',
+          { id },
+          ['id'],
+        ),
+        tool(
+          'memory_preview',
+          'Preview this repository draft before explicit user approval.',
           { id },
           ['id'],
         ),
         tool(
           'memory_flush',
-          'Fetch and publish ALL pending notes on this device. Ask before publishing.',
-          {},
-          [],
+          'Send exactly this repository draft after explicit approval of the preview.',
+          { id, confirm: string },
+          ['id', 'confirm'],
         ),
       ]
     : []),
@@ -136,6 +147,11 @@ function invoke(name: string, args: any) {
     )
   )
     throw Error('Unavailable tool or invalid arguments')
+  if (name === 'memory_context') return run('context')
+  if (name === 'memory_read') return run('read', args.id)
+  if (name === 'memory_preview') return run('publish-repo', 'preview', args.id)
+  if (name === 'memory_flush')
+    return run('publish-repo', 'send', args.id, '--confirm', args.confirm)
   if (name === 'memory_overview') return run('overview')
   if (name === 'memory_health') return run('health')
   if (name === 'memory_history') return run('history', args.id)
@@ -143,8 +159,7 @@ function invoke(name: string, args: any) {
   if (name === 'memory_cancel') return run('cancel-repo', args.id)
   if (name === 'memory_search')
     return run('list', args.query || '').slice(0, 50)
-  if (name === 'memory_status' || name === 'memory_flush') {
-    if (name === 'memory_flush') run('flush')
+  if (name === 'memory_status') {
     const {
       version,
       lastSuccess,
@@ -214,7 +229,7 @@ for await (const line of createInterface({
     ok({
       protocolVersion: '2025-06-18',
       capabilities: { tools: {} },
-      serverInfo: { name: 'agent-memory-kit', version: '0.5.1' },
+      serverInfo: { name: 'agent-memory-kit', version: '0.6.0' },
     })
   } else if (req.method === 'ping') ok({})
   else if (!ready) fail(-32600, 'Initialize first')

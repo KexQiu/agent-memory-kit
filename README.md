@@ -6,6 +6,40 @@
 
 [English quick start](README.en.md) · [Agent 操作手册](skills/agent-memory-kit/SKILL.md) · [隐私与安全](SECURITY.md)
 
+## v0.6.0 日常使用
+
+把 [安装文档](https://raw.githubusercontent.com/KexQiu/agent-memory-kit/main/INSTALL.md) 发给能操作终端的 Agent，即可从零安装或接入已有私有库。升级前请先暂停所有写入设备。
+
+完整模式默认安装 CLI、MCP 启动器、对话 Skill、Hook 声明和本机定时任务。通用模式用 `install --approve-local --mode generic`，只安装 CLI、MCP 启动器和定时任务，不访问 Codex 历史或写 Codex 文件。两种模式都支持人工候选、审核、查询与同步。只读是独立的设备设置。已有完整安装可直接使用 MCP，无需切换模式。
+
+1. 说“只统计这台设备上值得共享的内容”。在项目里用 `overview` 和 `inbox all-kinds` 区分当前范围的记忆、全设备草稿与个人配置数量。经允许查看 `inbox show`、`pending` 和 `share show`。候选、跳过、暂缓及模型建议保存在本机。
+2. 说“只发布第 1 条，其他先留下”。固定模板、旧待发项和普通增改都先进入草稿。通过 `publish preview ID...` 核对范围、版本和最终文字。用户批准后用 `publish send ID... --confirm HASH` 立即发送选中项，或用 `publish approve ID... --confirm HASH` 允许后续定时发送。仅传已确认的 ID 给 `flush ID...`。无参数时仅发送全部已批准项。已通过独立预览确认的 distill、batch、dedup 和 freshness 保持各自流程。
+3. 新会话在 Hook 已获信任后收到全局短摘要和项目标题索引。主动读取用 `context`、`read 完整ID`，省略内容用 `list 关键词`。未登记时只看全局。到期长期项标明 due。项目正文按需读取，索引不会调用模型。
+4. 只需新数据用 `pull`。默认每小时检查一次，同步后查看 status 的 drafts、authorized、review 和 configReview。只读和暂停不会发出草稿。已拉取、已发布、已在本机启用是不同状态。
+
+### 授权发现与智能建议
+
+- 在完整模式明确授权后用 `config set discovery.personal true`，再用 `share scan` 或等待同步。扫描个人 AGENTS.md 托管区外的独立行、自定义规则文件和个人 Skills。跳过系统目录、工具副本、隐藏包和 default.rules。只共享能独立理解的片段，条件跨行时保留本机。规则文件整体人工复核。删除仅提示，不向其他设备传播。
+- `templates ALIAS...` 单独授权历史来源。`config set discovery.project true` 允许从本机已发现且在名单中的项目根目录和已登记子目录的 AGENTS.md 提取经验。首次接入先在目标目录 discover。用户明确要求时 scan 在本地补扫。历史只处理可定位到已登记项目和有效会话的受支持条目。旧版截断记录按解析版本补扫，scanReport 显示排除和不可读数量。
+- `share preview ID` 仅查看本机发布计划。对照源文件与目标，逐文件核实凭据、许可、可执行位和例外，得到明确授权后执行 `share send ID --confirm HASH`。命令规则、脚本和未知类型需再加 `--review-files`。同一目标已有未登记的 Git 修改，必须先核实整份最终版本，再在 HASH 后、其他标志前加 `--review-full`。禁止通过重建清单批量信任旧文件。支持 `share skip ID`、`share defer ID YYYY-MM-DD`、`share reopen ID`、`share show all`。本版不自动发布二进制、软链接或需要删除文件的包。
+- 智能建议默认关闭。完整模式在本机调用 `codex exec`，复用 ChatGPT 登录及其 Codex 用量。工具不提供代理服务，不需要 API Key，也不会切换到按 API 计费的方式。用量和额外点数以账号实际设置为准。
+- 经用户同意使用订阅并外发筛选后的短文本后，在对应设备运行 `config set analysis.enabled true`。首次可用 `analyze` 手动跑一批，后续随同步增量执行。用 `config set analysis.enabled false` 停止后续调用。关闭后仍可手动审核，已发出的请求无法撤回。
+- 记忆来源须在 `templates` 授权列表中，且 `memory.mode` 不能为 `manual`。个人规则另需 `discovery.personal`。模型只收到同一范围的短候选、批内编号、类别、可选层级和每条至多 4 条可见的对照记忆。分析开关不会自动扩大采集范围。
+- 默认每台设备每天 4 批，每批最多 10 项。用 `config set analysis.batchLimit 4` 调整，范围 1–24。按设备本地日历计数，失败也计入次数。这是调用批次上限，无法换算订阅剩余额度。没有增量就不发请求。遇到额度不足，当天停止尝试，次日随同步再检查。
+- 查看 `status` 的 `analysis` 字段。用 `used` 和 `awaiting` 看次数和积压，`quotaPaused` 表示当天因额度暂停。`last` 为 `ok` 时用 `inbox show` 或 `share show` 复核建议，`idle` 表示无需调用，`stale` 表示运行中授权或材料已变化。
+- 结果仅在来源设备给出新增、合并、已覆盖、保留本地或人工核实建议。命令规则和 Skill 文件只在本地检查。模型不会自动标记审核、改变层级、发布或安装。过滤无法保证匿名，未获外发授权时保持关闭。
+
+#### 登录与故障排查
+
+使用受信任的 macOS Codex CLI，已验证 0.163.0。先用 `codex login status` 核对 ChatGPT 登录。仅支持当前用户独占的常规 `auth.json` 文件登录。只使用钥匙串、登录过期、权限异常或使用 API 登录时，保留人工审核。不要为此复制凭据、降低文件权限或把密钥写入启动项。
+
+- `login-required` 时检查登录方式，必要时由用户在日常 CLI 重新登录。工具不会改写凭据。安装入口使用 Node 所在目录、Homebrew 和系统路径，定时任务未必继承终端的自定义 `CODEX_HOME` 或网络设置。
+- `cli-unavailable`、`incompatible-cli` 或 `isolation-failed` 时检查命令路径、版本和 macOS 沙盒支持。不可降低隔离要求。遇到 `timeout`、`cli-failed`、`unexpected-tool`、`invalid-output` 或 `manual` 时不采纳本批结果，允许后续限额内重试或手工审核。详见 [安全说明](SECURITY.md)。
+
+### 升级与回退
+
+先逐台记录目标、权限、暂停状态和版本，在所有写入端 pause，停用旧版写入入口及常驻 MCP，保留本机状态、入口与备份。只读端保持只读。按安装文档逐台原地升级后验证版本、目标和配置。全部写入端就绪后，仅在原本运行且获准恢复的设备执行 `resume --writers-ready`。没有服务器可以远程阻止旧进程或直接 Git 推送。若升级失败，保持停写，恢复同一设备的升级前备份和旧入口。核对 Git 历史，避免回放积压。
+
 ## 交给 Agent 安装
 
 只要把下面这句话发给能联网并操作终端的 Agent。无需先克隆仓库或下载文件。
@@ -35,7 +69,7 @@
 | 1 | 业务 | 库存扣减按订单号幂等 | 有效 · v2 | e2b47a |
 | 2 | 仓库 | 提交订单前校验库存 | 有效 · v1 | 153d92 |
 
-接着可以说“第二条改成提交订单前校验可售库存，先不发送”“撤回刚才那次改动”，或者“查第一条以前怎么写的”。序号对应上次列出的结果。遇到歧义或版本变化，助手会先核对。普通修改先进入本机队列，**定时同步也能发送队列**，需要长期保密的内容请勿录入。
+接着可以说“第二条改成提交订单前校验可售库存，先不发送”“撤回刚才那次改动”，或者“查第一条以前怎么写的”。序号对应上次列出的结果。遇到歧义或版本变化，助手会先核对。普通修改先保存为本机草稿。**定时任务只发送已经明确批准的版本**。未批准的草稿保留在来源设备。需要长期保密的内容请勿录入。
 
 说“检查重复和半年没更新的记忆，先给建议”。助手会按字面相似度找出疑似重复，并标出久未更新的记录。完全同文会检查所选范围的全部有效项。近似比较覆盖最近 500 条有效记录，最多返回 30 对。日期和相似度无法判断业务规则是否仍然有效。历史查询检查最近 50 次相关提交，只显示当前范围可见的版本。
 
@@ -95,7 +129,7 @@
 
 **提炼项目经验**。在已登记的项目说“看看本机有多少条值得整理的经验，先不展示原文”。工具使用已有候选，按项目、子目录和独立会话归组，识别约束、偏好、排障、决策和重复观察。它会去掉“已验证”等标签，保留条件与例外。出现次数用于排序，不能代替事实核查。无需后台模型或新增依赖。
 
-愿意把候选带入本次对话后可以说“展示可审阅的建议，帮我把第二条提炼成一句可共享的仓库约定”。Agent 会展示最终正文。确认后只在本机排队，定时任务可以发送。来源改变或被排除时转入复核。拒绝共享时不入队。已排队但未同步时使用记忆 ID 撤回。手动 candidate 仍需有效的 CODEX_THREAD_ID。提炼不会自行执行 scan 或启用采集。
+愿意把候选带入本次对话后可以说“展示可审阅的建议，帮我把第二条提炼成一句可共享的仓库约定”。Agent 会展示最终正文。确认后只在本机排队，定时任务可以发送。来源改变或被排除时转入复核。拒绝共享时不入队。已排队但未同步时使用记忆 ID 撤回。完整模式手动 candidate 仍需有效的 CODEX_THREAD_ID。提炼不会自行执行 scan 或启用采集。
 
 **跨库查重**。例如两个售票仓库各有“只允许核销已付款且未退款的订单”。可说“检查整个业务组的重复项，先给我方案”。若规则也适用于该组其他仓库，可在确认后保留一个业务级副本。扩大到全局会让其他业务、未登记目录和未来项目都能读取。适用范围不同时保留独立记录。
 
@@ -142,17 +176,19 @@ amk="$HOME/.local/bin/agent-memory-kit"
 # 先检查 paused 和 pending，再决定是否同步
 ~~~
 
-首次安装且队列为空时运行 ~/.local/bin/agent-memory-kit sync。重装或升级仍用上述命令。若 paused 为 true，先检查待发队列并撤回误录项，确认后用 resume 恢复再 sync。正常卸载且没有积压、手动暂停和历史扫描时，当前版本重装会恢复运行。
+首次安装且队列为空时运行 ~/.local/bin/agent-memory-kit sync。重装或升级仍用上述命令。若 paused 为 true，先检查待发队列并撤回误录项，按上方统一升级流程恢复后再 sync。正常卸载且没有积压、手动暂停和历史扫描时，当前版本重装会恢复运行。
 
-安装会写入用户 CLI、~/.agents/skills/agent-memory-kit、默认 ~/.codex 与已存在的 ~/.codex-api 下的 hooks.json，以及登录时加载的用户 LaunchAgent。备份及缓存位于 ~/Library/Application Support/AgentMemoryKit。无需提前启动 Codex。status 的 hooks.declared 表示三个事件已声明。trust 为 unverified 表示工具无法判断客户端授权。新会话中用 /hooks 审查本机声明。未启用 Hook 时仍可直接调用 CLI 或 MCP。若提示正在同步，等登录任务结束后重试。后台任务需要独立访问 GitHub，终端代理变量未必被继承。
+完整模式安装会写入用户 CLI、~/.agents/skills/agent-memory-kit、默认 ~/.codex 与已存在的 ~/.codex-api 下的 hooks.json，以及登录时加载的用户 LaunchAgent。备份及缓存位于 ~/Library/Application Support/AgentMemoryKit。无需提前启动 Codex。status 的 hooks.declared 表示三个事件已声明。trust 为 unverified 表示工具无法判断客户端授权。新会话中用 /hooks 审查本机声明。未启用 Hook 时仍可直接调用 CLI 或 MCP。若提示正在同步，等登录任务结束后重试。后台任务需要独立访问 GitHub，终端代理变量未必被继承。
 
-4. 进入目标 Git 仓库根目录。下面是演示数据，执行 approve 会提交登记，flush 会发布本机全部待发记忆。使用者可以替换业务标识和正文。
+4. 进入目标 Git 仓库根目录。下面是演示数据，执行 approve 会提交登记，先预览并确认所选记忆。使用者可以替换业务标识和正文。
 
 ~~~sh
 "$amk" discover
 "$amk" approve shop
 "$amk" add repo '库存扣减必须按订单号幂等'
-"$amk" flush
+"$amk" publish preview ID
+# 经确认后替换 ID 和 HASH
+"$amk" publish send ID --confirm HASH
 "$amk" list 库存
 ~~~
 
@@ -181,7 +217,7 @@ amk="$HOME/.local/bin/agent-memory-kit"
 | sync.readOnly | true / false，默认 false | 仅本机 |
 | device.name | 最长 64 字符的本机名称 | 仅本机 |
 | memory.autoCollect | true / false；仍需本机 templates 授权 | 共享或本机 |
-| memory.mode | manual 手动、local 只留本机候选、template 发布固定句子 | 共享或本机 |
+| memory.mode | manual 手动、local 只留本机候选、template 生成待审核的固定句子 | 共享或本机 |
 | memory.categories | 逗号分隔 workspace、deployment、requests、completion、worktree，默认全部 | 共享或本机 |
 | sharing.skills / sharing.rules / sharing.agents | true / false，控制是否接收对应配置供本机审核，关闭不删除已安装内容 | 共享或本机 |
 
@@ -193,20 +229,20 @@ launchd 每 60 秒在本地检查是否到期，默认 60 分钟联网一次。�
 
 支持 [MCP stdio 的初始化](https://modelcontextprotocol.io/specification/2025-06-18/basic/lifecycle)与[工具调用](https://modelcontextprotocol.io/specification/2025-06-18/server/tools)，协议版本 2025-06-18。对只需 MCP 的客户端，先在源码目录完成 init、pull，在项目目录用 node /绝对路径/tools/cs.ts approve shop 登记。可以不安装 Hook 和定时任务。
 
-将下面的示例填入支持 mcpServers 的客户端，替换为本机的三个绝对路径。Node 路径用 command -v node 查看。每个实例绑定一个项目，源码目录要保留。
+将下面的示例填入支持 mcpServers 的客户端，替换为本机的两个绝对路径。每个实例绑定一个项目。安装后的启动器不依赖源码目录。
 
 ~~~json
 {
   "mcpServers": {
     "agent-memory-kit": {
-      "command": "/absolute/path/to/node",
-      "args": ["/absolute/path/to/agent-memory-kit/tools/mcp.ts", "/absolute/path/to/project"]
+      "command": "/absolute/home/.local/bin/agent-memory-kit-mcp",
+      "args": ["/absolute/path/to/project"]
     }
   }
 }
 ~~~
 
-默认提供五个只读工具 memory_overview、memory_search、memory_history、memory_health、memory_status。批量操作和查看停用列表请用 CLI。搜索返回最多 50 条已同步记录。明确需要写权限时在 args 最后追加 "--write"，重启客户端后增加 memory_add、memory_edit、memory_forget、memory_flush。前三项仅能处理绑定仓库的记录。写模式还提供 memory_pending 和 memory_cancel，仅限当前仓库，跨范围移动请用本机 CLI。flush 会发送本机所有范围的待发队列。只读实例不自动拉取，需另行 pull 或安装定时任务。客户端能够读取调用结果，使用远程模型前请核对数据授权。
+默认提供七个只读工具 memory_context、memory_read、 memory_overview、memory_search、memory_history、memory_health、memory_status。批量操作和查看停用列表请用 CLI。搜索返回最多 50 条已同步记录。明确需要写权限时在 args 最后追加 "--write"，重启客户端后增加 memory_add、memory_edit、memory_forget、memory_flush。前三项仅能处理绑定仓库的记录。写模式还提供 memory_pending 和 memory_cancel，仅限当前仓库，跨范围移动请用本机 CLI。memory_preview 预览单个绑定仓库草稿，用户确认后 memory_flush 需要该 id 和 confirm。只读实例不自动拉取，需另行 pull 或安装定时任务。客户端能够读取调用结果，使用远程模型前请核对数据授权。
 
 ## 日常维护
 
@@ -228,7 +264,7 @@ launchd 每 60 秒在本地检查是否到期，默认 60 分钟联网一次。�
 
 撤回只影响仍在本机队列的变更。若同步持锁，请等它结束，再查 pending 和 list。已推送的记录只能停用，Git 历史仍会保留。discover 的 current.remote 显示主机和仓库路径，登记前请核对组织与仓库。
 
-显式运行 templates repo-a repo-b 可开启自动扫描。参数是已登记仓库的完整别名清单，会替换旧清单。下一次 sync 起仅将命中的[固定通用句子](tools/templates.ts)写入私有库。templates --off 停止之后的自动扫描。手动 add 和 edit 的文本会按原文共享。只想留在本地时先 pause。不要依赖自然语言或敏感词过滤来保护机密。
+显式运行 templates repo-a repo-b 可开启自动扫描。参数是已登记仓库的完整别名清单，会替换旧清单。下一次 sync 起将命中的[固定通用句子](tools/templates.ts)保留为待审草稿。templates --off 停止之后的自动扫描。手动 add 和 edit 的文本经审核后按原文共享。仅留本机时不要批准发送。已经批准但尚未发出的内容可先用 pause 暂停，再用 cancel ID 撤回。不要依赖自然语言或敏感词过滤来保护机密。
 
 ### 共享配置
 
@@ -244,7 +280,7 @@ memories/projects/shop/shared/
 memories/projects/shop/repositories/catalog/
 ~~~
 
-接收端执行 pull，再看 status 中的 configReview。diff KEY 列出候选和当前路径，请阅读实际文件并比较，确认后执行 enable KEY。版本键包含 @ 和内容摘要。每个版本单独启用，同名原文件会先备份。远端删除不会强制移除已安装文件。工具本身及同名内置 Skill 只能从受信任的新版源码重新安装。不要同步登录信息、default.rules 或系统技能。
+接收端执行 pull，再看 status 中的 configReview。diff KEY 列出候选和当前路径，请阅读实际文件并比较，确认后执行 enable KEY。版本键包含 @ 和内容摘要。首次确认逐目标生效。AGENTS.md 只更新托管区块。已信任纯文档后续仅在 amk-published.json 匹配且本机无冲突时自动更新。命令规则、脚本、执行权限变化、未登记手改都需要逐版本确认。同名本机文件冲突时保留原件。远端删除不会强制移除已安装文件。工具本身及同名内置 Skill 只能从受信任的新版源码重新安装。不要同步登录信息、default.rules 或系统技能。
 
 ## 开发和发布
 

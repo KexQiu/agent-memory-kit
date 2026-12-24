@@ -131,6 +131,7 @@ export const state: any = load('state.json', initialState)
 export const persist = () => save('state.json', state)
 export const date = () => new Date().toISOString()
 export const repo = load('settings.json').repo
+export const generic = () => load('settings.json').mode === 'generic'
 export const test =
   process.env.AMK_TEST === 'yes' &&
   home.startsWith('/private/tmp/') &&
@@ -157,6 +158,10 @@ export function git(...args: string[]) {
   ]).trim()
 }
 export function refresh() {
+  check(
+    process.env.AMK_TEST !== 'yes' || test || !path.isAbsolute(repo || ''),
+    '测试路径异常',
+  )
   check(test || /^[\w-]+\/[\w.-]+$/.test(repo || ''), '请先 init OWNER/REPO')
   const binding = load('settings.json')
   if (!test)
@@ -279,7 +284,11 @@ export function discover(info: any) {
   if (!info || state.denied.includes(info.key)) return
   state.sources[info.key] = { name: info.name, base: info.base }
 }
-export function commit(changes: Map<string, string>, message: string) {
+export function commit(
+  changes: Map<string, string>,
+  message: string,
+  modes = new Map<string, boolean>(),
+) {
   const paths = [...changes.keys()]
   if (!paths.length) return
   // 所有业务写入、登记、标记与配置最终都经过此处，不能通过 MCP 或旧队列绕过只读。
@@ -292,7 +301,12 @@ export function commit(changes: Map<string, string>, message: string) {
       f === '.agent-memory-kit.json' || !f.split('/').some((x) => !slug(x)),
       '路径无效',
     )
+    check(
+      !fs.existsSync(mirror(f)) || fs.lstatSync(mirror(f)).isFile(),
+      '目标不是文件',
+    )
     write(mirror(f), s)
+    if (modes.get(f)) fs.chmodSync(mirror(f), 0o700)
   }
   git('add', '--', ...paths)
   const staged = git('diff', '--cached', '--name-only', '-z')
@@ -304,10 +318,13 @@ export function commit(changes: Map<string, string>, message: string) {
     '出现意外文件',
   )
   git('commit', '-m', message)
+  const sent = git('rev-parse', 'HEAD')
   git(
     'push',
     test ? repo : 'https://github.com/' + repo + '.git',
     'HEAD:refs/heads/main',
   )
-  state.version = git('rev-parse', 'HEAD')
+  // 推送返回不代表对端已包含该提交。先回读主分支，重连可用同一内容补回执。
+  refresh()
+  git('merge-base', '--is-ancestor', sent, state.version)
 }
