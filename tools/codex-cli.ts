@@ -1,3 +1,4 @@
+import { networkEnv } from './network.ts'
 // v0.6.0 来源审核：后台只复用 CLI 的 ChatGPT 登录，禁止把日常主目录当作任务上下文。
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -207,7 +208,7 @@ const runCli = (
   return out
 }
 
-export function codexAnalyzer(items, run = runCli) {
+export function codexAnalyzer(items, run = runCli, device = {}) {
   const original = process.env.CODEX_HOME || path.join(os.homedir(), '.codex')
   if (!path.isAbsolute(original) || !fs.existsSync(original))
     throw new AnalysisError('login-required')
@@ -233,23 +234,7 @@ export function codexAnalyzer(items, run = runCli) {
         .filter((p) => path.isAbsolute(p))
         .join(':'),
     }
-    // 只继承设备已有的无账号回环网络出口。绝不转发提供商配置、鉴权变量、代理口令或 NO_PROXY 内网名单。
-    for (const k of ['HTTPS_PROXY', 'HTTP_PROXY']) {
-      const value = process.env[k]
-      if (!value) continue
-      const url = URL.parse(value)
-      if (
-        url &&
-        ['http:', 'https:'].includes(url.protocol) &&
-        ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
-        !url.username &&
-        !url.password &&
-        url.pathname === '/' &&
-        !url.search &&
-        !url.hash
-      )
-        env[k] = url.origin
-    }
+    Object.assign(env, networkEnv(device, 'analysis'))
     const result = run(['--no-daemon', 'login', 'status'], dir, env, daily, '')
     const status = (result.stdout + '\n' + result.stderr)
       .split(/\r?\n/)
@@ -257,6 +242,8 @@ export function codexAnalyzer(items, run = runCli) {
       .filter((s) => s && !/^warning:/i.test(s))
     if (status.length !== 1 || status[0] !== 'Logged in using ChatGPT')
       throw new AnalysisError('login-required')
+    // 诊断只检查隔离登录，不能用空队列悄悄触发模型。
+    if (items === null) return 'chatgpt'
     const schemaPath = path.join(dir, 'output.json')
     fs.writeFileSync(schemaPath, JSON.stringify(schema), { mode: 0o600 })
     const current = fs.lstatSync(login)

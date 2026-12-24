@@ -24,8 +24,10 @@ import {
   end,
   splitBlock,
   validRemote,
+  emptyRules,
   releases,
 } from './packages.ts'
+import { legacyBase, restoreTask } from './legacy.ts'
 import { policy } from './policy.ts'
 const label = 'local.agent-memory-kit',
   agent = path.join(home, 'Library/LaunchAgents', label + '.plist')
@@ -109,8 +111,7 @@ function localRules(dest, prev) {
         fs.realpathSync(dest).startsWith(join('versions') + '/'),
       '旧链接无法核对',
     )
-    check(!prev.had || stat(prev.backup)?.isFile(), '原始备份缺失或为链接')
-    return prev.had ? read(prev.backup) : ''
+    return legacyBase(prev, read(dest), dest)
   }
   check(!stat(dest) || stat(dest).isFile(), '入口为外部链接')
   const text = read(dest)
@@ -118,7 +119,7 @@ function localRules(dest, prev) {
     !stat(dest) || Buffer.from(text).equals(fs.readFileSync(dest)),
     '本机规则编码异常，保留原件',
   )
-  return text
+  return { text, strategy: 'current' }
 }
 function replaceRules(dest, text, expected, mode) {
   fs.mkdirSync(path.dirname(dest), { recursive: true })
@@ -134,7 +135,16 @@ function replaceRules(dest, text, expected, mode) {
   }
 }
 function rulesPlan(dest, prev, remote) {
-  const text = localRules(dest, prev)
+  const local = localRules(dest, prev)
+  // 共享正文已变时保留原始个人规则，让用户在差异里决定如何合并。
+  if (
+    local.strategy === 'already-shared' &&
+    remote.trimEnd() !== read(dest).trimEnd()
+  ) {
+    local.text = local.original
+    local.strategy = 'preserve'
+  }
+  const text = local.text
   const { before, block, after } = splitBlock(text)
   check(
     prev?.blockHash ? hash(block) === prev.blockHash : !block,
@@ -147,7 +157,7 @@ function rulesPlan(dest, prev, remote) {
   const fragment = start + '\n' + remote.trimEnd() + '\n' + end
   const separator = !block && before && !before.endsWith('\n') ? '\n' : ''
   return {
-    text,
+    ...local,
     fragment,
     separator,
     result: before + separator + fragment + after,
@@ -161,6 +171,9 @@ export function previewRules(item) {
   const plan = rulesPlan(dest, prev, read(snapshot))
   return {
     restoringBackup: !!(prev && !prev.blockHash && prev.had),
+    backupStrategy: plan.strategy,
+    backupLinked: !!plan.linked,
+    originalBackup: plan.original,
     localBase: plan.text,
     proposed: plan.result,
   }
@@ -168,8 +181,13 @@ export function previewRules(item) {
 function manage(dest, prev, plan, version, expected) {
   const backup = prev?.backup || join('backups', hash(dest + meta.started))
   const had = prev?.had ?? !!stat(dest)
-  const mode =
-    (prev && !prev.blockHash ? stat(backup) : stat(dest))?.mode ?? 0o600
+  // 链接权限不是目标文件权限，转换只生成本人可读写的文件。
+  const mode = prev && !prev.blockHash ? 0o600 : (stat(dest)?.mode ?? 0o600)
+  if (plan.identity)
+    check(
+      legacyBase(prev, read(dest), dest).identity === plan.identity,
+      '原始备份发生变化',
+    )
   if (!prev && had) {
     check(!stat(backup) || read(backup) === plan.text, '已有备份内容不同')
     if (!stat(backup)) write(backup, plan.text)
@@ -180,6 +198,15 @@ function manage(dest, prev, plan, version, expected) {
     version,
     had,
     backup,
+    legacy:
+      prev?.legacy ||
+      (plan.identity
+        ? {
+            identity: plan.identity,
+            baseHash: hash(plan.text),
+            strategy: plan.strategy,
+          }
+        : undefined),
     blockHash: hash(plan.fragment),
     separator: prev?.separator ?? plan.separator,
     risk: 'document',
@@ -193,15 +220,44 @@ function removeBlock(dest, item) {
   const { before, block, after } = splitBlock(read(dest))
   check(block && hash(block) === item.blockHash, '保留本机修改')
   let text = before + after
-  if (item.separator && before === read(item.backup) + item.separator && !after)
+  // 转换前是链接时，卸载只在本机区和原备份均未变的情况下恢复旧入口。
+  if (
+    item.legacy &&
+    item.had &&
+    !after &&
+    before.endsWith(item.separator || '')
+  ) {
+    const base = item.separator
+      ? before.slice(0, -item.separator.length)
+      : before
+    if (hash(base) === item.legacy.baseHash) {
+      check(
+        legacyBase(item, '', dest).identity === item.legacy.identity &&
+          fingerprint(dest) === original,
+        '旧备份或入口已变化',
+      )
+      fs.renameSync(item.backup, dest)
+      return
+    }
+  }
+  if (
+    !item.legacy &&
+    item.separator &&
+    before === read(item.backup) + item.separator &&
+    !after
+  )
     text = read(item.backup)
   if (!item.had && !text) {
     check(fingerprint(dest) === original, '并发修改')
     fs.unlinkSync(dest)
   } else replaceRules(dest, text, original, stat(dest).mode)
 }
-export function config(approved = '') {
+// 预览复用安装判断，但不创建快照、不修订本机台账、不默认批准任何目标。
+export function config(approved = '', preview = false) {
   if (generic()) return []
+  const records = []
+  const record = (id, dest, status, reason = '') =>
+    records.push({ id, dest, status, reason })
   const sharing = policy().effective,
     manifest = releases().entries,
     pending = []
@@ -217,7 +273,17 @@ export function config(approved = '') {
       if (!slug(name) || name === 'agent-memory-kit') continue
       const alt = path.join(home, '.codex/skills', name),
         dest = path.join(home, '.agents/skills', name)
-      targets.push(['skills/' + name, stat(alt) && !stat(dest) ? alt : dest])
+      const id = 'skills/' + name
+      // 旧安装记录优先。不同入口是否为别名在目标检查中再次验证。
+      const registered = [alt, dest].filter((p) => meta.items[p]?.id === id)
+      const directAlias =
+        stat(dest)?.isSymbolicLink() &&
+        path.resolve(path.dirname(dest), fs.readlinkSync(dest)) === alt
+      targets.push([
+        id,
+        registered[0] ||
+          (stat(alt) && (!stat(dest) || directAlias) ? alt : dest),
+      ])
     }
   const seen = new Set()
   for (const [id, ...list] of targets) {
@@ -243,8 +309,13 @@ export function config(approved = '') {
         continue
       seen.add(dest)
       try {
-        const src = mirror(id),
-          { version, risk, items } = bundle(src)
+        const src = mirror(id)
+        if (id === 'rules/shared.rules' && emptyRules(read(src))) {
+          check(!meta.items[dest], '远端已清空已启用规则，保留本机版本')
+          record(id, dest, 'ignored', '空规则模板，保留现有文件')
+          continue
+        }
+        const { version, risk, items } = bundle(src)
         let parent = path.dirname(dest)
         while (!stat(parent)) parent = path.dirname(parent)
         check(
@@ -252,29 +323,55 @@ export function config(approved = '') {
           '目标父目录为链接，需手工核实',
         )
         const snapshot = join('versions', version, id)
-        if (!stat(snapshot)) {
+        if (!preview && !stat(snapshot)) {
           fs.mkdirSync(path.dirname(snapshot), { recursive: true })
           fs.cpSync(src, snapshot, { recursive: true })
         }
-        check(bundle(snapshot).version === version, '快照损坏')
+        if (!preview || stat(snapshot))
+          check(bundle(snapshot).version === version, '快照损坏')
         const prev = meta.items[dest],
           current = fingerprint(dest),
           isRules = id === 'AGENTS.md'
         check(!isRules || risk === 'document', 'AGENTS.md 有执行权限')
-        const plan = isRules ? rulesPlan(dest, prev, read(snapshot)) : null
+        const plan = isRules
+          ? rulesPlan(dest, prev, read(preview ? src : snapshot))
+          : null
         if (!isRules) {
-          check(!stat(dest) || prev, '同名本机配置，保留原件')
+          const independent =
+            stat(dest) &&
+            !prev &&
+            stat(dest).isDirectory() &&
+            bundle(dest).version === version
+          check(!stat(dest) || prev || independent, '同名本机配置，保留原件')
           if (id.startsWith('skills/'))
             for (const h of ['.agents', '.codex', '.codex-api']) {
               const other = path.join(home, h, id)
               if (other !== dest && stat(other))
                 check(
-                  stat(other).isSymbolicLink() &&
-                    fs.existsSync(dest) &&
-                    fs.realpathSync(other) === fs.realpathSync(dest),
+                  fs.existsSync(dest) &&
+                    fs.existsSync(other) &&
+                    fs.realpathSync(other) === fs.realpathSync(dest) &&
+                    (path.join(
+                      fs.realpathSync(path.dirname(other)),
+                      path.basename(dest),
+                    ) === dest ||
+                      (stat(other).isSymbolicLink() &&
+                        path.resolve(
+                          path.dirname(other),
+                          fs.readlinkSync(other),
+                        ) === dest)),
                   '其他目录存在同名配置',
                 )
             }
+          if (independent) {
+            record(
+              id,
+              dest,
+              'local-identical',
+              '同内容的独立本机目录，保留所有权，不自动接管',
+            )
+            continue
+          }
           if (prev)
             check(
               current === prev.after &&
@@ -283,7 +380,36 @@ export function config(approved = '') {
               '本机内容或权限已变化',
             )
         }
-        if (prev?.version === version && prev.risk === risk) continue
+        // 旧摘要不含执行权限。旧入口、登记、实际文件和权限都一致才升级本机指纹。
+        // 不补签发布清单，不替换文件，不为新的脚本版本授权。
+        if (
+          id.startsWith('skills/') &&
+          prev?.id === id &&
+          !prev.bundle &&
+          stat(dest)?.isSymbolicLink() &&
+          fs.realpathSync(dest) === join('versions', prev.version, id) &&
+          digest(dest) === prev.version &&
+          bundle(fs.realpathSync(dest)).version === version
+        ) {
+          if (!preview) {
+            Object.assign(prev, { version, risk, bundle: version })
+            save('install.json', meta)
+          }
+          record(
+            id,
+            dest,
+            'identical',
+            '旧安装内容和权限一致，仅更新本机版本记录',
+          )
+          continue
+        }
+        if (
+          prev?.version === version &&
+          (prev.risk === risk || prev.bundle === version)
+        ) {
+          record(id, dest, 'active')
+          continue
+        }
         // 确认绑定单个本机落点和当前内容。其他主目录不能借用同一份确认。
         const key =
           id +
@@ -295,14 +421,21 @@ export function config(approved = '') {
               current,
               risk,
               plan?.text,
+              plan?.identity,
               manifest[id],
             ]),
           )
         const matched = manifest[id] === version
-        if (
-          approved !== key &&
-          !(matched && prev?.risk === 'document' && risk === 'document')
-        ) {
+        const automatic =
+          matched &&
+          prev?.risk === 'document' &&
+          risk === 'document' &&
+          (!isRules || prev?.blockHash)
+        if (preview && automatic) {
+          record(id, dest, 'auto-update', '已确认文档且清单一致')
+          continue
+        }
+        if (approved !== key && !automatic) {
           pending.push({
             key,
             id,
@@ -315,7 +448,14 @@ export function config(approved = '') {
             override:
               isRules &&
               !!stat(path.join(path.dirname(dest), 'AGENTS.override.md')),
-            reason: !prev ? '首次启用' : !matched ? '未登记版本' : '需逐版确认',
+            reason:
+              isRules && prev && !prev.blockHash
+                ? '旧规则需预览转换'
+                : !prev
+                  ? '首次启用'
+                  : !matched
+                    ? '未登记版本'
+                    : '需逐版确认',
           })
           continue
         }
@@ -329,6 +469,7 @@ export function config(approved = '') {
           Object.assign(meta.items[dest], { version, risk, bundle: version })
           save('install.json', meta)
         }
+        record(id, dest, 'active')
       } catch (e) {
         pending.push({ id, dest, conflict: true, reason: e.message })
       }
@@ -347,6 +488,15 @@ export function config(approved = '') {
         reason: '远端删除或缺件，保留本机版本',
       })
   }
+  for (const item of pending)
+    record(
+      item.id,
+      item.dest,
+      item.conflict ? 'conflict' : 'review',
+      item.reason,
+    )
+  if (preview) return records
+  save('config-targets.json', records)
   save('config-review.json', pending)
   return pending
 }
@@ -383,7 +533,7 @@ export function hookStatus() {
     trust: 'unverified',
   }
 }
-export function install() {
+export function install(migration?: any) {
   check(test || process.platform === 'darwin', '自动安装仅支持 macOS')
   // 安装前先核对全部公共入口，防止更新一半才发现另一入口属于用户。
   for (const dest of [
@@ -394,7 +544,12 @@ export function install() {
   ]) {
     const prev = meta.items[dest]
     check(
-      prev ? fingerprint(dest) === prev.after : !stat(dest),
+      dest === agent && migration
+        ? hash(fs.readFileSync(agent)) ===
+            path.basename(migration.backup).slice(8, -6)
+        : prev
+          ? fingerprint(dest) === prev.after
+          : !stat(dest),
       '保留本机入口，无法覆盖 ' + path.basename(dest),
     )
   }
@@ -482,6 +637,7 @@ export function install() {
   )
   if (!test) run('plutil', ['-lint', plist])
   const changed = read(agent) !== read(plist)
+  if (migration) restoreTask(migration, plist)
   activate(agent, plist, 'launchd', false, false)
   check(read(agent) === read(plist), 'LaunchAgent 冲突')
   if (!test) {

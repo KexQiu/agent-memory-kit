@@ -20,7 +20,14 @@ import {
   generic,
   restricted,
 } from './base.ts'
-import { stat, bundle, splitBlock, releases, manifest } from './packages.ts'
+import {
+  stat,
+  bundle,
+  emptyRules,
+  splitBlock,
+  releases,
+  manifest,
+} from './packages.ts'
 import { usable } from './evidence.ts'
 import { policy } from './policy.ts'
 import { today, isDay } from './freshness.ts'
@@ -59,7 +66,7 @@ function localCandidates() {
     if (managed[file] && !managed[file].blockHash) return
     try {
       check(fs.realpathSync(file) === file, '跳过非独立路径')
-      const src = bundle(file)
+      const src = bundle(file, true)
       if (target === 'AGENTS.md') {
         const { before, after, block } = splitBlock(read(file))
         check(
@@ -83,6 +90,7 @@ function localCandidates() {
           add(file, target, text, hash(local), src.risk)
         }
       } else if (target.startsWith('rules/')) {
+        if (emptyRules(read(file))) return
         const text = inspect(file).trim()
         check(text.length && text.length <= 32000, '规则过长或为空')
         if (
@@ -194,7 +202,7 @@ function plan(x) {
   )
   let version, items
   if (target.startsWith('skills/')) {
-    const src = bundle(file)
+    const src = bundle(file, true)
     check(
       before.items.every((y) => src.items.some((z) => y.name === z.name)),
       '删除文件需要独立人工复核，不能发布残缺包',

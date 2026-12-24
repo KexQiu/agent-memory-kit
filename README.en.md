@@ -78,7 +78,7 @@ Reinstall using the same vault. Check hooks.declared and review trust in Codex. 
 
 Use config set sync.intervalMinutes 30 for a local override. Add --global on a writable device to publish a shared default. Use config unset KEY to inherit. sync.readOnly and sync.enabled are device-only. A read-only sync never sends queued notes. Review pending before re-enabling writes. Use memory.mode manual, local or template and select memory.categories. Automatic collection requires explicit device-local templates approval. Legacy 0.1.x vaults need no conversion. Optional vault mark --confirm adds discovery metadata. Discovery checks private repository metadata and root entries using gh api --slurp. A failed lookup is not permission to create a new repository.
 
-## 0.6.0
+## 0.6.1
 
 Pause all writers before upgrade. Keep existing vaults, review ledgers and permissions. Use resume --writers-ready only after every writer is upgraded and verified. Roll back from local backups with writes paused.
 
@@ -91,3 +91,9 @@ Optional analysis is off by default. With explicit consent to share filtered sni
 Use `analyze` for one batch, or let sync handle changed items. Authorize sources separately using templates with non-manual memory collection or discovery.personal for personal instructions. Filtering cannot guarantee anonymity. Each batch includes up to ten same-scope excerpts with short IDs and up to four eligible references each. No Skill or command rule files are sent. An isolated temporary home exposes the existing login file read-only to the CLI. Only credential-free loopback HTTP_PROXY and HTTPS_PROXY settings may be inherited. See SECURITY.md for details.
 
 Check `status` for analysis.last, used, awaiting and quotaPaused. The default is four attempts per device per local day, including failures. A quota error pauses attempts for the day. With no changes there is no request. Check suggestions in inbox show or share show. The model cannot publish or change review decisions. Disable with `config set analysis.enabled false`. Manual review remains available.
+
+### Upgrading old devices and checking background access
+
+Pause writers and run `node tools/cs.ts install preview` from the verified archive. This reads the local cache. Keep the existing vault, approvals, drafts and device settings. Follow INSTALL.md for the install command and explicit one-time migration of a verified proxy-only LaunchAgent change. Back up each device. Check `status` for configTargets and configReview. Matching managed Skills can refresh local metadata. Independent copies and conflicts stay local. Comment-only rule templates are skipped. Inspect the original backup and proposed managed block with `diff KEY` before enabling a legacy AGENTS.md. Script and plugin updates require version-specific review.
+
+Use `doctor network` to compare terminal and simulated scheduled routes. The default auto mode inherits current settings. Set network.proxy to an approved loopback HTTP(S) URL with port, then set network.scope to analysis (default), sync or all, and network.mode to proxy. Explicit modes clear other proxy variables. Use direct to strip proxy variables or auto to restore inheritance. Network settings are local. The optional `doctor network --check` sends anonymous HEAD requests. `doctor` checks GitHub and scheduler status. `doctor analysis` checks login without inference. Only run `doctor analysis --probe` with separate consent for ChatGPT usage. It sends synthetic examples outside the daily queue. A successful probe does not verify the scheduler.

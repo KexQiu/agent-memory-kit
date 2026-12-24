@@ -314,7 +314,10 @@ test('local file conflict, command rules, deleted configuration and invalid mani
   git('-C', 'src', 'pull', '--ff-only', root + '/data', 'main')
   const edit = (k, text) => put(root + '/src/' + k, text)
   edit('skills/owned/SKILL.md', 'Remote skill')
-  edit('rules/shared.rules', '# test rule')
+  edit(
+    'rules/shared.rules',
+    'prefix_rule(pattern=["example"], decision="prompt")',
+  )
   edit('AGENTS.md', 'Old')
   edit('amk-published.json', '{')
   push()
@@ -325,12 +328,18 @@ test('local file conflict, command rules, deleted configuration and invalid mani
   b.call('enable', items.find((v) => v.id === 'rules/shared.rules').key)
   put(file, get(file).replace('Old', 'Local edit'))
   edit('AGENTS.md', 'New')
-  edit('rules/shared.rules', '# test rule revised')
+  edit(
+    'rules/shared.rules',
+    'prefix_rule(pattern=["example2"], decision="prompt")',
+  )
   push()
   const changed = b.call('pull')
   assert(changed.find((v) => v.id === 'AGENTS.md').conflict)
   assert(changed.find((v) => v.id === 'rules/shared.rules').key)
-  assert.equal(get(b.h + '/.codex/rules/shared.rules'), '# test rule')
+  assert.equal(
+    get(b.h + '/.codex/rules/shared.rules'),
+    'prefix_rule(pattern=["example"], decision="prompt")',
+  )
   assert(get(file).includes('Local edit'))
   fs.unlinkSync(root + '/src/AGENTS.md')
   push()
@@ -482,10 +491,7 @@ test('按项目隔离候选、映射批内引用，额度耗尽后当日暂停',
  console.log(result.last)`
   const [batch, status] = a.run(['--input-type=module', '-e', code]).split('\n')
   assert.equal(status, 'ok')
-  assert.doesNotMatch(
-    batch,
-    /FOREIGN|SENTINEL|DRAFT|shop|demo|[a-f0-9]{24}|\//,
-  )
+  assert.doesNotMatch(batch, /FOREIGN|SENTINEL|DRAFT|shop|demo|[a-f0-9]{24}|\//)
   const items = JSON.parse(batch)
   assert.equal(items.length, 1)
   assert.equal(items[0].id, 'c1')

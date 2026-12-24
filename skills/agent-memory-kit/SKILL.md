@@ -26,7 +26,7 @@ description: "对话式共享记忆助手。用户说帮我管理一下记忆、
 
 “第二条”“刚才那条”要回到上一次展示的列表。变更前重新查询核对 ID、版本和含义，不凭新排序猜测。多条符合或版本已变时列出最少必要差异，请用户选定。写后说明影响范围，以及“本机待发”“已同步”“已撤回”或“需复核”，不能混用。
 
-## v0.6.0 来源审核与接收
+## v0.6.1 来源审核与接收
 
 1. 先用 context 查看摘要和索引，按需 read 完整ID。用户要盘点时运行 inbox all-kinds，分别报告本机草稿、当前项目记忆、个人配置与接收待启用项。仅经同意使用 share show、inbox show、pending 查看具体内容。分析建议只作参考。
 2. add、edit、move、forget、restore 和固定模板均是草稿。使用 publish preview ID... 展示所选最终内容、范围与版本，明确同意后 publish send ID... --confirm HASH。允许稍后定时发送时改用 publish approve。用户只选一条时不得全量 flush。按 sent、covered、held 分别报告；重连先核对远端。预览失效不得猜测。
@@ -84,3 +84,9 @@ description: "对话式共享记忆助手。用户说帮我管理一下记忆、
 - config list 查看有效配置，config set KEY VALUE 默认改本机，config unset KEY 取消覆盖。--global 会发布共享默认值，仅经明确授权。sync.intervalMinutes 为 1–1440，sync.readOnly 为 true 时禁止发布。不可为完成写入自行解除暂停或只读。恢复前先核对队列。memory.mode 支持 manual、local、template，memory.categories 选分类。自动采集还需本机 templates 名单，未经用户授权不得开启。
 - 分享配置使用 share preview 和 share send，检查敏感信息与许可，只提交确认的文件。接收端 pull、status、diff KEY 查路径，阅读实际差异，经确认后才 enable KEY。不能自行授权 Hook、脚本或规则。卸载后可按同一目标重装，保留原有暂停。
 - MCP 绑定启动目录。只读用 memory_overview、memory_search、memory_health、memory_history 和 memory_status。写模式可管理绑定仓库及撤回，memory_preview 预览指定仓库草稿，获明确确认后向 memory_flush 传 id 和 confirm。跨库体检、提炼、批量操作、停用列表、登记和配置使用 CLI。没有 CLI 时说明限制，不能用多次单条写入模拟批量提交。
+
+## 兼容与诊断
+
+- 用户说“看看旧配置”时，运行 install preview、status，对照缓存和上次同步状态。按 configTargets 区分已生效、仅修订记录、保留独立副本、忽略空模板、待确认和冲突。只做检查时禁止 pull、enable、install --approve-local 或替换链接。
+- 升级请按固定版 INSTALL.md。仅用户确认旧任务网络变更后使用本次 network.confirm。旧 AGENTS.md 经许可才查看 diff KEY 的 originalBackup、localBase、proposed，单独确认转换。不要整批信任脚本或覆盖个人规则。
+- “后台连不上”先看 doctor network 的 terminal、scheduled、task 和建议地址，检查 doctor analysis 的 configured、enabled、login 和 last。doctor 会额外查询 GitHub。先说明目标再做 doctor network --check。仅用户同意才写设备级 network.proxy、network.scope、network.mode。另行确认订阅用量后才运行 doctor analysis --probe。区分模拟请求、实际分析、真实任务三种验证。

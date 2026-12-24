@@ -6,9 +6,24 @@
 
 [English quick start](README.en.md) · [Agent 操作手册](skills/agent-memory-kit/SKILL.md) · [隐私与安全](SECURITY.md)
 
-## v0.6.0 日常使用
+## v0.6.1 日常使用
 
 把 [安装文档](https://raw.githubusercontent.com/KexQiu/agent-memory-kit/main/INSTALL.md) 发给能操作终端的 Agent，即可从零安装或接入已有私有库。升级前请先暂停所有写入设备。
+
+### 兼容旧设备
+
+升级保留原仓库、审核记录、待发草稿和设备选择。在新包目录运行 `node tools/cs.ts install preview`，只检查本机缓存，不建快照、不访问远端。按安装文档完成升级后，用 `status.configTargets` 核对各落点，`configReview` 只列待确认与冲突。无须重建或重签旧库。
+
+- 旧 Skill 入口和别名指向同一受管位置、安装记录与全部文件及执行位均相符时，仅补齐本机版本记录。内容相同的独立目录保留本机所有权。不同路径或内容冲突保留原件。未登记的新版本仍需确认。
+- 允许包内下划线文件和有限元数据（.gitignore、.gitkeep、.claude-plugin）。个人扫描排除版本控制目录与常见构建缓存。非执行 Markdown、根目录 LICENSE 和 NOTICE（含 .txt）可按文档处理。插件、脚本及其他元数据逐版确认。空白或仅有 # 注释的规则不新建待审项，若已在用的规则被清空则提示核对。
+- 旧 AGENTS.md 链接只读核实原始备份。用 `diff KEY` 核对原件、个人内容和合成结果。与旧共享快照一致或仅缺最后一行闭合代码围栏，且远端正文未变时避免重复。不同内容保留在托管区外。转换须 `enable KEY`，原链接目标不变。卸载时个人区域或备份有变化会保留本机修改或提示人工核对。
+
+### 后台网络
+
+1. 先用 `doctor network` 比较终端和不继承终端变量的模拟后台。默认 `auto` 沿用进程已有网络环境。隔离分析仅继承无凭据的本机 HTTP_PROXY 和 HTTPS_PROXY。建议地址来自终端或 macOS 代理配置，工具不会自行采用。
+2. 经确认依次设置 `config set network.proxy http://127.0.0.1:8080`（替换端口）、`config set network.scope all`、`config set network.mode proxy`。作用范围可选 analysis（默认）、sync（Git 和 gh）或 all。显式模式会移除已有代理变量，再按范围注入。direct 移除代理变量，auto 恢复继承。仅影响本工具子进程，不能改变系统路由。切回 auto 后可用 `config unset network.proxy` 删除保存值。无需重装或改 plist。
+3. `doctor` 检查 GitHub、定时任务、同步和隔离登录。`doctor network --check` 在两种环境中匿名请求 GitHub 和 ChatGPT（通用模式跳过后者）。`doctor analysis` 不调用模型。另行授权的 `doctor analysis --probe` 才会消耗订阅用量，用固定示例检查重复引用，不进入候选队列或每日批次。登录、HTTP 连通、模型成功、真实定时执行需分别验证。
+4. 旧任务若只多出一致的回环代理变量，按安装文档用本次确认值迁入设备配置。原任务会先备份，其他改动一律停止。
 
 完整模式默认安装 CLI、MCP 启动器、对话 Skill、Hook 声明和本机定时任务。通用模式用 `install --approve-local --mode generic`，只安装 CLI、MCP 启动器和定时任务，不访问 Codex 历史或写 Codex 文件。两种模式都支持人工候选、审核、查询与同步。只读是独立的设备设置。已有完整安装可直接使用 MCP，无需切换模式。
 

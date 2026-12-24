@@ -1,4 +1,4 @@
-import { fs, path, check, load, hash, slug, mirror } from './base.ts'
+import { fs, path, check, load, hash, skillPart, mirror } from './base.ts'
 export const manifest = 'amk-published.json'
 export function releases(strict = false) {
   try {
@@ -28,7 +28,11 @@ export function releases(strict = false) {
 }
 export const stat = (f: string) => fs.lstatSync(f, { throwIfNoEntry: false })
 // 整个 Skill 是最小信任单位。不能沿链接计算摘要，也不能忽略可执行位变化。
-export function bundle(file: string) {
+export const emptyRules = (text: string) =>
+  text
+    .split(/\r?\n/)
+    .every((line) => !line.trim() || line.trimStart().startsWith('#'))
+export function bundle(file: string, source = false) {
   const items = []
   let size = 0
   function walk(p, name) {
@@ -39,7 +43,18 @@ export function bundle(file: string) {
     )
     if (st.isDirectory()) {
       for (const n of fs.readdirSync(p).sort()) {
-        check(slug(n), '包内含隐藏或不支持的文件名')
+        if (
+          source &&
+          [
+            '.git',
+            '__pycache__',
+            '.DS_Store',
+            '.cache',
+            'node_modules',
+          ].includes(n)
+        )
+          continue
+        check(skillPart(n), '包内含隐藏或不支持的文件名')
         walk(path.join(p, n), name ? name + '/' + n : n)
       }
     } else {
@@ -53,7 +68,13 @@ export function bundle(file: string) {
   walk(file, '')
   const risk =
     items.length &&
-    items.every((x) => !x.executable && /\.md$/i.test(x.name || file))
+    items.every(
+      (x) =>
+        !x.executable &&
+        !x.name.split('/').includes('.claude-plugin') &&
+        (/\.md$/i.test(x.name || file) ||
+          /^(?:LICENSE|NOTICE)(?:\.txt)?$/i.test(x.name)),
+    )
       ? 'document'
       : 'manual'
   return {

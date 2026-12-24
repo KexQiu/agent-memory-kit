@@ -1,4 +1,4 @@
-# Agent Memory Kit 安装指南 · v0.6.0
+# Agent Memory Kit 安装指南 · v0.6.1
 
 **给用户**　把下方这句话发给能联网、能操作本机终端的 Agent 即可。可以从任意目录开始，无需手动下载源码。
 
@@ -35,14 +35,14 @@ gh api --hostname github.com user --jq .login
 set -eu
 umask 077
 stage="$(mktemp -d /private/tmp/amk-install.XXXXXXXX)"
-archive="$stage/agent-memory-kit-v0.6.0.zip"
-url='https://github.com/KexQiu/agent-memory-kit/releases/download/v0.6.0/agent-memory-kit-v0.6.0.zip'
-expected='57a9651fbe0bf3aab0961377bae7ab118b8d1a466d435756df90980738cdf788'
+archive="$stage/agent-memory-kit-v0.6.1.zip"
+url='https://github.com/KexQiu/agent-memory-kit/releases/download/v0.6.1/agent-memory-kit-v0.6.1.zip'
+expected='5d56ed446379ff1d66fb291b2ec7fcf396a99ccd2a203c41df345c7621b0410c'
 /usr/bin/curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 --output "$archive" "$url"
 printf '%s  %s\n' "$expected" "$archive" | /usr/bin/shasum -a 256 -c -
 /usr/bin/unzip -q "$archive" -d "$stage"
 cd "$stage/agent-memory-kit"
-node -e "if (require('./package.json').version !== '0.6.0') process.exit(1)"
+node -e "if (require('./package.json').version !== '0.6.1') process.exit(1)"
 pwd
 ~~~
 
@@ -51,6 +51,27 @@ pwd
 ~~~sh
 node --test test/*.test.ts
 ~~~
+
+### 2.1 旧版本预检和网络选择
+
+已安装设备从刚校验的目录运行以下命令。旧版入口可能没有这些命令。
+
+~~~sh
+node tools/cs.ts install preview
+node tools/cs.ts doctor network
+~~~
+
+预检只对照本机缓存，列出配置目标和定时任务状态。保存原网络设置与任务备份。若 network.status 为 migrate，核对原任务只有两项相同的本机代理，向用户展示地址、影响范围、备份位置。需用户明确同意这一次迁移，保留 network.confirm 供第 4 节使用。不要手改 plist 或先改设备设置。存在其他任务改动、原件找不到、目标或确认值变化时停止，保留原状。安装会重新读取远端，最终以 status 为准。
+
+普通新装默认 auto。若终端可用、后台不能访问，请先看 doctor network 的 terminal、scheduled 和 suggestions。scheduled 是去掉终端环境后的预测。仅在用户确认可信回环代理及适用范围后，在安装包目录依次执行下列配置。替换 PORT 和 SCOPE，后者可选 analysis、sync 或 all。无需代理则跳过。代理不会替你下载发行包或设置系统网络。
+
+~~~sh
+node tools/cs.ts config set network.proxy http://127.0.0.1:PORT
+node tools/cs.ts config set network.scope SCOPE
+node tools/cs.ts config set network.mode proxy
+~~~
+
+显式代理模式仅将选定的子进程发往该代理，其他子进程不继承代理变量。用 config set network.mode direct 清除子进程代理变量，或用 config set network.mode auto 返回继承方式。仅本机保存，禁止 --global。
 
 ## 3. 先发现再接入，避免重复建库
 
@@ -95,7 +116,7 @@ node tools/cs.ts status
 
 ~~~sh
 set -eu
-# 使用已确认的模式替换 MODE
+# 预检为 migrate 时跳过普通安装命令，改用下方迁移命令。使用已确认的模式替换 MODE
 node tools/cs.ts install --approve-local --mode MODE
 amk="$HOME/.local/bin/agent-memory-kit"
 "$amk" --help
@@ -103,9 +124,17 @@ amk="$HOME/.local/bin/agent-memory-kit"
 "$amk" config list
 ~~~
 
+**旧任务迁移是上述安装命令的替代步骤。** 只有第 2.1 节返回 migrate 且已获授权才运行下列命令。替换 MODE 与 HASH，写入端须已暂停。备份的文件应与原任务逐字节一致，新任务不应含代理变量，之后核验已安装入口和状态。未获同意则停止升级。
+
+~~~sh
+node tools/cs.ts install --approve-local --mode MODE --migrate-network HASH
+~~~
+
 ### 4.1 多设备升级核验
 
 核对 CLI 版本、固定 MCP 启动器、原目标、原权限、paused、writerUpgrade、drafts 与 authorized。确认旧待发项没有被自动批准。旧托管链接在确认前保持原状。经用户允许查看本机规则后执行 diff KEY，核实 localBase、proposed、restoringBackup 及实际落点。不要把备份或本机规则复制到共享库。不得沿链接改动快照。所有写入设备都已完成升级且允许恢复后，逐台执行 resume --writers-ready。原本暂停的设备继续暂停。升级失败时全体保持停写，恢复同一设备的备份与旧入口。审核状态只在来源端保留，后续授权同步时自动补扫旧记录。命令无法证明其他设备均已升级，须实际核对。
+
+检查 status.configTargets。identical 表示在内容与执行位一致时补齐旧安装记录，local-identical 表示保留独立副本，ignored 表示空规则，active 表示当前版本已生效。预检的 auto-update 表示清单匹配的已信任文档。review 需要用户确认，conflict 保留本机文件。旧 AGENTS.md 的 diff 还会展示 originalBackup、backupStrategy 和 backupLinked。请在本机确认是否已包含个人规则，确认后才能 enable KEY，禁止整批启用。遇到冲突不可删除原入口来绕过检查。
 
 ## 5. 验收
 
@@ -123,9 +152,15 @@ test -x "$HOME/.local/bin/agent-memory-kit-mcp"
 launchctl print "gui/$(id -u)/local.agent-memory-kit" | grep -E 'last exit|run interval|runs ='
 ~~~
 
-若启动任务正在同步，等它结束后重试。以 --help 首行核实工具版本 0.6.0，status.version 是数据仓库版本。检查目标与读写模式、lastSuccess、lastError、pending 和 review。仅完整模式检查 Skill 文件和 hooks.declared。默认空队列应为 0，有旧积压时报告数量。launchctl 的 60 秒表示本地检查间隔，实际同步分钟数以 status.intervalMinutes 为准。configReview 是本机待审项，不要自动启用。
+若启动任务正在同步，等它结束后重试。以 --help 首行核实工具版本 0.6.1，status.version 是数据仓库版本。检查目标与读写模式、lastSuccess、lastError、pending 和 review。仅完整模式检查 Skill 文件和 hooks.declared。默认空队列应为 0，有旧积压时报告数量。launchctl 的 60 秒表示本地检查间隔，实际同步分钟数以 status.intervalMinutes 为准。configReview 是本机待审项，不要自动启用。
 
 回到原工作目录。仅完整模式告诉用户在新 Codex 会话用 /hooks 审核，trust 为 unverified 不能报告已信任。接入项目先用 discover 核对 current.remote 和 match。第二台设备已有 match 时直接用 list 验证读取，不应重新 approve。未登记时经确认才可 approve GROUP。只读设备不登记、不写入。禁止自动生成验收记忆。
+
+### 5.1 诊断和后台网络
+
+使用已安装入口执行 doctor network。完整模式可使用 doctor analysis 核对 CLI、隔离登录及用量，configured 为设备偏好，enabled 还受暂停和只读影响。doctor 会额外查询 GitHub 账号与私有性以及本机定时任务，不调用模型。确认网络测试范围后可用 doctor network --check 比较终端和模拟后台的匿名 HTTPS 请求。HTTP 返回值只能证明收到响应，无法证明认证或模型可用。不能把本地模拟当作真实定时任务通过。
+
+仅在分析已启用、另获用户同意消耗订阅用量时，才允许执行 doctor analysis --probe。只发送固定合成句子并检查重复引用，预期 probe 为 covered。诊断不读取候选正文、不记入后台批次、不写审核结果。离线验收禁止公网和模型探测，使用包内测试与本机诊断，分别报告未验证的真实服务。
 
 ## 6. 通过对话使用
 
@@ -133,13 +168,13 @@ launchctl print "gui/$(id -u)/local.agent-memory-kit" | grep -E 'last exit|run i
 
 向用户介绍“按层级列出库存相关的记忆”“看看第二条的历史”“检查重复，先给我合并方案”。批量操作须展示具体方案，用户确认后直接发布所选记录。普通写入和固定模板只生成草稿。使用 publish preview ID... 预览，用户确认后 publish send ID... --confirm HASH 只发送所选记忆。publish approve 允许稍后发送。升级沿用原私有库、项目登记及本机设置，无须重新建库或导入历史。
 
-v0.6.0 沿用旧库、旧登记、候选和本机审核决定。普通安装不需要修改任何旧记忆。升级不自动提炼、提升层级或合并。不要为验收执行 scan、templates、distill show、dedup apply 或写测试数据。升级时若用户只要求验证读取，使用 pull 和 status，不额外执行会采集和发送的 sync。要求所有写入设备先升级再恢复写入。
+v0.6.1 沿用旧库、旧登记、候选和本机审核决定。普通安装不需要修改任何旧记忆。升级不自动提炼、提升层级或合并。不要为验收执行 scan、templates、distill show、dedup apply 或写测试数据。升级时若用户只要求验证读取，使用 pull 和 status，不额外执行会采集和发送的 sync。要求所有写入设备先升级再恢复写入。
 
 在已登记的目录，可用 health 只读检查当前范围。用户说“检查整个业务组”或“查整个记忆库”时，分别使用 health --business、health --vault。distill 默认只统计本机建议。候选正文进入对话、提炼入队和跨层级合并都需分别遵循 Skill 的确认流程。
 
 如需 MCP，使用 ~/.local/bin/agent-memory-kit-mcp 和项目绝对路径，默认只读。初始化后调用 memory_context、memory_read，与同目录 CLI context、read ID 对照。未登记只返回全局摘要。临时目录不能作为长期路径。仅经要求才 uninstall，卸载保留本机备份和 Git 历史。
 
-## 7. v0.6.0 只读验收
+## 7. v0.6.1 只读验收
 
 在已登记的项目用安装后的 CLI 运行下列命令。未登记时跳过 inbox，不要为了验收创建项目。暂停设备只运行 overview，跳过 inbox 和 freshness，明确报告尚未验收的项目。没有历史记录时计数可以为零。
 

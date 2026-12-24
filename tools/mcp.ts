@@ -229,7 +229,7 @@ for await (const line of createInterface({
     ok({
       protocolVersion: '2025-06-18',
       capabilities: { tools: {} },
-      serverInfo: { name: 'agent-memory-kit', version: '0.6.0' },
+      serverInfo: { name: 'agent-memory-kit', version: '0.6.1' },
     })
   } else if (req.method === 'ping') ok({})
   else if (!ready) fail(-32600, 'Initialize first')

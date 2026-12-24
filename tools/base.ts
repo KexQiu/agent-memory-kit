@@ -1,3 +1,4 @@
+import { networkEnv } from './network.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -29,9 +30,22 @@ export const slug = (s: string) =>
   !Object.hasOwn(Object.prototype, s) &&
   /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,90}$/.test(s || '') &&
   !['constructor', 'prototype', 'toString'].includes(s)
+// v0.6.1 仓库别名保持原规则。Skill 内的元数据允许有限的点文件，逐段检查，禁止路径穿越。
+export const skillPart = (name: string) =>
+  /^(?:[A-Za-z0-9_][A-Za-z0-9_.-]{0,126}|\.gitignore|\.gitkeep|\.claude-plugin)$/.test(
+    name,
+  ) &&
+  !/\.$|^(?:__proto__|constructor|prototype|auth(?:[._-].*)?|credentials?(?:[._-].*)?|secrets?(?:[._-].*)?|id_(?:rsa|ed25519|ecdsa|dsa).*|default\.rules|.*\.(?:env|pem|pfx|p12|key|sqlite|db))$/i.test(
+    name,
+  )
 export function run(cmd: string, args: string[], options: any = {}) {
   // 从 Git Hook 或 Agent 启动时也不能继承业务仓库的索引和工作目录。
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+  const env = {
+    ...(cmd === 'git' || cmd === 'gh'
+      ? networkEnv(load('settings.json').device, 'sync')
+      : process.env),
+    GIT_TERMINAL_PROMPT: '0',
+  }
   if (cmd === 'git') {
     for (const k of Object.keys(env))
       if (k.startsWith('GIT_') && k !== 'GIT_TERMINAL_PROMPT') delete env[k]
@@ -298,7 +312,12 @@ export function commit(
   )
   for (const [f, s] of changes) {
     check(
-      f === '.agent-memory-kit.json' || !f.split('/').some((x) => !slug(x)),
+      f === '.agent-memory-kit.json' ||
+        (f.startsWith('skills/')
+          ? slug(f.split('/')[1]) &&
+            f.split('/').length > 2 &&
+            f.split('/').slice(2).every(skillPart)
+          : f.split('/').every(slug)),
       '路径无效',
     )
     check(
@@ -308,7 +327,8 @@ export function commit(
     write(mirror(f), s)
     if (modes.get(f)) fs.chmodSync(mirror(f), 0o700)
   }
-  git('add', '--', ...paths)
+  // Skill 自己的 .gitignore 不得造成审核过的文件只提交一半。只添加精确校验过的路径。
+  git('add', '-f', '--', ...paths)
   const staged = git('diff', '--cached', '--name-only', '-z')
     .split('\0')
     .filter(Boolean)

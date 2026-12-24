@@ -174,7 +174,12 @@ export async function analyze(adapter = codexAnalyzer) {
   let results,
     failure = 'manual'
   try {
-    const response = validateResults(input, await adapter(input))
+    const response = validateResults(
+      input,
+      adapter === codexAnalyzer
+        ? codexAnalyzer(input, undefined, load('settings.json').device)
+        : await adapter(input),
+    )
     results = response.map((row) => ({
       ...row,
       id: run.rows[input.findIndex((v) => v.id === row.id)].input.id,

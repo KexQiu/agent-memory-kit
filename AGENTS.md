@@ -16,6 +16,8 @@ For incremental review start with inbox and freshness counts. Show candidate tex
 
 Preserve existing review decisions for timing-only changes. Recheck due items and content changes separately. Never infer consent from a matching digest or migrate a ledger during inspection.
 
-For 0.6.0 use inbox all-kinds for counts. Manual drafts and fixed templates need publish preview and user confirmation before publish approve or publish send. Preserve other IDs. Keep analysis and discovery opt-in. Check the actual installation target and version before enabling configuration. Generic mode must not scan or modify Codex. Pause all writers before upgrade. Never infer permission to resume, publish or enable from installation.
+For 0.6.1 use inbox all-kinds for counts. Manual drafts and fixed templates need publish preview and user confirmation before publish approve or publish send. Preserve other IDs. Keep analysis and discovery opt-in. Check the actual installation target and version before enabling configuration. Generic mode must not scan or modify Codex. Pause all writers before upgrade. Never infer permission to resume, publish or enable from installation.
 
 Background analysis requires separate consent for filtered excerpts and ChatGPT plan usage. Use the installed Codex CLI with the isolated file login only. Never ask for an API key, copy credentials, bypass isolation or treat recommendations as approval. Keep offline tests synthetic.
+
+For upgrades inspect the verified package's install preview before installation. Keep legacy links, personal rules and independent copies intact. Require explicit confirmation for proxy migration, persistent network settings and all rule conversions. Report simulated routes separately from real scheduler outcomes. Never use doctor analysis --probe without consent for plan usage.

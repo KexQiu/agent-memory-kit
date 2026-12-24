@@ -46,6 +46,8 @@ import {
   install,
   uninstall,
 } from './install.ts'
+import { doctor } from './doctor.ts'
+import { networkPlan } from './legacy.ts'
 import { policy, configure, due } from './policy.ts'
 import { vault } from './vault.ts'
 import { dedup } from './dedup.ts'
@@ -99,6 +101,7 @@ function status() {
     templateCount: state.templateCount,
     lastError: state.error,
     configReview: load('config-review.json', []),
+    configTargets: generic() ? [] : load('config-targets.json', []),
   }
 }
 // 仅在启动时提供限长资料；会话提示和共享文本不能改变授权。
@@ -190,6 +193,16 @@ function main() {
       !['scan', 'templates', 'enable', 'diff', 'local', 'analyze'].includes(op),
       '通用模式不访问 Codex',
     )
+  if (op === 'doctor') return print(doctor(args))
+  if (op === 'install' && a === 'preview') {
+    check(args.length === 1, 'install preview')
+    return print({
+      network: networkPlan(),
+      targets: config('', true),
+      source: 'local-cache',
+      paused: !!state.pause,
+    })
+  }
   if (op === 'vault') {
     print(vault(args))
     return
@@ -555,14 +568,27 @@ function main() {
       check(
         a === '--approve-local' &&
           (args.length === 1 ||
-            (args.length === 3 &&
-              b === '--mode' &&
-              ['generic', 'codex'].includes(args[2]))),
-        'install --approve-local [--mode codex|generic]',
+            (b === '--mode' &&
+              ['generic', 'codex'].includes(args[2]) &&
+              (args.length === 3 ||
+                (args.length === 5 && args[3] === '--migrate-network')))),
+        'install --approve-local [--mode codex|generic [--migrate-network HASH]]',
       )
       const settings = load('settings.json'),
         mode = args[2] || settings.mode || 'codex'
       const installed = load('install.json')
+      const previousUpgrade = state.writerUpgrade
+      const plan = networkPlan()
+      const migration = plan.status === 'migrate' ? plan : null
+      check(
+        migration ? !!args[4] && args[4] === migration.confirm : !args[4],
+        '旧任务需重新核对 install preview 和 --migrate-network HASH',
+      )
+      if (migration)
+        check(
+          state.pause || settings.device?.['sync.readOnly'],
+          '迁移旧任务前先暂停写入',
+        )
       check(
         (!installed.items && !settings.mode) ||
           mode === (settings.mode || 'codex'),
@@ -578,9 +604,26 @@ function main() {
         check(state.pause, '升级前先暂停所有写入设备')
         state.writerUpgrade = true
       }
-      save('settings.json', { ...settings, mode })
-      refresh()
-      install()
+      // 迁移必须在首次访问远端前应用，否则依赖代理的设备无法成功升级。
+      const next = { ...settings, mode }
+      if (migration) next.device = { ...settings.device, ...migration.changes }
+      save('settings.json', next)
+      try {
+        refresh()
+        install(migration)
+      } catch (err) {
+        // 任务已经复原时保留持久网络设置，避免 launchctl 重载失败导致下次启动丢失网络。
+        let restored = false
+        if (migration)
+          try {
+            restored = networkPlan().status === 'unchanged'
+          } catch {}
+        if (!restored) {
+          save('settings.json', settings)
+          state.writerUpgrade = previousUpgrade
+        }
+        throw err
+      }
       // 重装只恢复入口，旧队列、用户手动暂停和历史扫描都不能因安装授权而自动恢复。
       const review = config()
       if (
@@ -671,9 +714,10 @@ function main() {
 try {
   if (!op || ['help', '--help', '-h'].includes(op))
     console.log(
-      'agent-memory-kit 0.6.0\ncontext | read ID | publish preview|approve|send ID... [--confirm HASH] | flush [ID...] (approved only) | install --approve-local [--mode codex|generic] | share scan|show [all]|skip|defer|reopen|preview|send | analyze | inbox all-kinds | resume --writers-ready\ninbox [show [delta|all|STATUS] [OFFSET]] | inbox preview|apply accepted|merged|skipped|deferred|reopen ID... [--memory ID|--until YYYY-MM-DD] [--confirm HASH]\nfreshness [show [due|all]] | freshness preview|apply ID rule|implementation|incident|temporary YYYY-MM-DD|never [--confirm HASH]\noverview | browse [all|global|business|repo] [active|disabled|all] [QUERY] | health [DAYS] [--business|--vault] | dedup preview|apply business|global ID ID... [--confirm HASH] | distill [show [OFFSET]] | distill preview|queue ID [--text TEXT] [--confirm HASH] | history ID | batch preview merge|forget|restore ID ID... [--text TEXT] | batch apply merge|forget|restore ID ID... [--text TEXT] --confirm HASH\nvault discover | vault connect OWNER/REPO [--read-only] | vault create NAME --confirm | vault mark --confirm | config list | config set KEY VALUE [--global] | config unset KEY [--global] | init OWNER/REPO | install --approve-local | status | pending | cancel ID | discover | approve GROUP [ALIAS] | deny | revoke | list [QUERY] | add global|business|repo TEXT | edit ID TEXT | move ID SCOPE | forget ID | restore ID | sync | pull | flush | review | scan | candidate TEXT | local [QUERY] | templates [REPO...|--off] | diff KEY | enable KEY | pause | resume | uninstall',
+      'agent-memory-kit 0.6.1\ndoctor [network [--check]|analysis [--probe]] | install preview | install --approve-local --mode codex|generic [--migrate-network HASH]\ncontext | read ID | publish preview|approve|send ID... [--confirm HASH] | flush [ID...] (approved only) | install --approve-local [--mode codex|generic] | share scan|show [all]|skip|defer|reopen|preview|send | analyze | inbox all-kinds | resume --writers-ready\ninbox [show [delta|all|STATUS] [OFFSET]] | inbox preview|apply accepted|merged|skipped|deferred|reopen ID... [--memory ID|--until YYYY-MM-DD] [--confirm HASH]\nfreshness [show [due|all]] | freshness preview|apply ID rule|implementation|incident|temporary YYYY-MM-DD|never [--confirm HASH]\noverview | browse [all|global|business|repo] [active|disabled|all] [QUERY] | health [DAYS] [--business|--vault] | dedup preview|apply business|global ID ID... [--confirm HASH] | distill [show [OFFSET]] | distill preview|queue ID [--text TEXT] [--confirm HASH] | history ID | batch preview merge|forget|restore ID ID... [--text TEXT] | batch apply merge|forget|restore ID ID... [--text TEXT] --confirm HASH\nvault discover | vault connect OWNER/REPO [--read-only] | vault create NAME --confirm | vault mark --confirm | config list | config set KEY VALUE [--global] | config unset KEY [--global] | init OWNER/REPO | install --approve-local | status | pending | cancel ID | discover | approve GROUP [ALIAS] | deny | revoke | list [QUERY] | add global|business|repo TEXT | edit ID TEXT | move ID SCOPE | forget ID | restore ID | sync | pull | flush | review | scan | candidate TEXT | local [QUERY] | templates [REPO...|--off] | diff KEY | enable KEY | pause | resume | uninstall',
     )
   else if (op === 'hook') hook()
+  else if (op === 'doctor' || (op === 'install' && a === 'preview')) main()
   // 未到期时不争用同步锁，也不重写整份本地队列。持锁后再确认一次。
   else if (op === 'tick' && a === '--scheduled' && (state.pause || !due())) {
   } else if (

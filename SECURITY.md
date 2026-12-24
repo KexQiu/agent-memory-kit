@@ -23,7 +23,7 @@ Expiration filters default retrieval on upgraded clients. It does not remove a f
 
 Since v0.5.1 the local ledger can also hold a digest of the linked note and its scope. It is never published. For older decisions, the client may read the linked file at its previous revision in the local Git mirror. It does not return historical note text in inbox results. Missing or unverifiable history requires review. A lifetime update still invalidates earlier publication previews.
 
-## v0.6.0 审核边界
+## v0.6.1 审核边界
 
 来源审核与接收启用分别授权。发布清单只记录工具发布的相对路径和版本指纹。它无法证明操作者身份，私有库写入者可同时替换清单和内容。不要信任不受控的写入者。新设备默认保留原件，旧链接须能核实备份。权限变化、未知类型、手改配置和目标冲突须单独核对。直接修改共享记忆或策略文件不受配置清单保护。
 
@@ -37,3 +37,9 @@ Since v0.5.1 the local ledger can also hold a digest of the linked note and its 
 - 离线测试只使用合成环境，AMK_TEST=yes 禁止默认适配器发起真实分析。另做真实调用需要明确授权、单独的合成输入和隔离状态。禁止用生产资料探测隔离效果。
 
 暂停、只读和发布确认属于客户端约束，无法阻止直接 Git 推送或未升级的旧版设备。停写后再升级所有写入端，核对已运行的 MCP 进程版本和旧计划任务。回退期间保持停写。
+
+## 本机网络与旧配置
+
+network.* 仅存本机。持久地址必须是 HTTP(S) 的 localhost、127.0.0.1 或 [::1] 加明确端口，不能带凭据、查询、片段或额外路径。代理可以观察连接目的地，使用前核实本机监听服务。auto 下 Git 和 gh 沿用进程环境，隔离模型进程仅继承合规回环变量。显式模式移除代理环境变量，不能禁用系统 VPN 或强制网络路由。不会新增代理进程、写系统设置或把地址发到共享库。
+
+doctor 会检查 GitHub 登录与绑定库的私有性。network --check 只发固定站点匿名 HEAD。analysis --probe 使用合成样例并消耗订阅额度，不参与后台批次记账。不要分享本机报告中的路径、代理端口或原始规则。迁移仅接受安装记录匹配、除两项同值回环代理外与原任务等价且经确认的任务。旧链接的备份目标须在本人主目录、由本人拥有且为独立常规 AGENTS.md。备份、快照、权限或内容异常时保留原件并复核。包内允许的元数据仍需逐文件审核。

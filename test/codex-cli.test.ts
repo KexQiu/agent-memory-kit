@@ -206,3 +206,35 @@ test('失败、超时和意外工具调用全部拒绝，且不返回原始诊�
     /quota/,
   )
 })
+test('无终端代理时，隔离登录和分析复用设备网络，诊断不运行模型', (t) => {
+  fixture(t)
+  delete process.env.HTTP_PROXY
+  delete process.env.HTTPS_PROXY
+  let logins = 0,
+    models = 0
+  const address = 'http://localhost:18888'
+  const device = { 'network.proxy': address, 'network.mode': 'proxy' }
+  function cli(args, dir, env, source, prompt) {
+    assert.equal(env.HTTPS_PROXY, address)
+    assert.equal(env.HTTP_PROXY, address)
+    assert(!env.OPENAI_API_KEY)
+    if (!prompt) {
+      logins++
+      return { stdout: '', stderr: 'Logged in using ChatGPT' }
+    }
+    models++
+    return { stdout: events([answer]), stderr: '' }
+  }
+  assert.equal(codexAnalyzer(null, cli, device), 'chatgpt')
+  assert.equal(models, 0)
+  assert.deepEqual(
+    codexAnalyzer(
+      [{ id: 'c1', text: answer.text, scopes: ['repo'], refs: [] }],
+      cli,
+      device,
+    ),
+    [answer],
+  )
+  assert.equal(models, 1)
+  assert.equal(logins, 2)
+})

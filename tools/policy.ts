@@ -8,6 +8,7 @@ import {
   state,
   generic,
 } from './base.ts'
+import { networkDefaults, networkSettings } from './network.ts'
 export const policyFile = 'amk-settings.json'
 export const categories = [
   'workspace',
@@ -17,6 +18,7 @@ export const categories = [
   'worktree',
 ]
 const defaults = {
+  ...networkDefaults,
   'sync.intervalMinutes': 60,
   'sync.readOnly': false,
   'sync.enabled': true,
@@ -38,10 +40,12 @@ function validate(key: string, value: any, shared: boolean) {
   if (shared)
     check(
       !['sync.readOnly', 'sync.enabled', 'device.name'].includes(key) &&
-        !/^(analysis|discovery)\./.test(key),
+        !/^(analysis|discovery|network)\./.test(key),
       '仅限设备配置',
     )
-  if (key === 'analysis.batchLimit')
+  if (key.startsWith('network.'))
+    check(typeof value === 'string', '网络参数必须为字符串')
+  else if (key === 'analysis.batchLimit')
     check(
       Number.isInteger(value) && value >= 1 && value <= 24,
       '每日批次范围 1–24',
@@ -76,6 +80,7 @@ function validate(key: string, value: any, shared: boolean) {
 function checked(obj: any, shared: boolean) {
   check(obj && typeof obj === 'object' && !Array.isArray(obj), '配置格式错误')
   for (const [k, v] of Object.entries(obj)) validate(k, v, shared)
+  if (!shared) networkSettings(obj)
   return obj
 }
 function sharedSettings() {
@@ -148,6 +153,7 @@ export function configure(args: string[]) {
   }
   if (op === 'unset') delete next[key]
   else next[key] = val
+  if (!shared) networkSettings(next)
   if (shared) {
     // 刷新后只更改指定键。非快进失败交给用户重试，避免悄悄覆盖另一台设备。
     commit(
